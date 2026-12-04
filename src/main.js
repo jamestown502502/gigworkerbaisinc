@@ -113,6 +113,9 @@ async function boot() {
   };
   for (const type of ['pointerdown', 'mousedown', 'touchstart', 'keydown']) window.addEventListener(type, resumeFromTab, { capture: true, passive: false });
   window.__tabPaused = () => tabPaused;   // e2e: the card is up
+  // A call banner or notification shade takes focus without hiding the page: a running challenge
+  // timer must stop for that too (2026-12-04).
+  window.addEventListener('blur', () => { if (game.qte && !game.qte.done) tabPaused = true; });
   function drawTabPause(c) {
     c.fillStyle = 'rgba(8, 6, 4, 0.72)';
     c.fillRect(0, 0, 800, 600);

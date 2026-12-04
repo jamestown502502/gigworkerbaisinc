@@ -69,6 +69,8 @@ export const EVENTS = [
     ] },
 ];
 
+const HARMFUL = new Set(['flat-tire', 'phone-dies', 'car-trouble', 'caught-cold', 'dispute', 'eviction-notice']);
+
 export function rollDailyEvents(state) {
   // Days 1-2 are a safe onboarding window: crisis events can't fire yet.
   const wid = state.weather && state.weather.id;
@@ -76,7 +78,9 @@ export function rollDailyEvents(state) {
   // already overdue. Three crises in a row could decide a month before any choice did; a run should
   // be lost to decisions, not dice.
   const crisisOk = state.day >= 3 && state.day - (state.lastCrisisDay ?? -99) >= 4 && !(state.unpaidRent > 0);
-  const pool = EVENTS.filter((e) => (crisisOk || e.tier < 3) && (!e.weather || !wid || e.weather.includes(wid)));
+  // The same event cannot come round again for three days (2026-12-04: a dead phone mornings running).
+  const fresh = (e) => !HARMFUL.has(e.id) || state.day - (state.eventSeen?.[e.id] ?? -99) >= 4;
+  const pool = EVENTS.filter((e) => (crisisOk || e.tier < 3) && (!e.weather || !wid || e.weather.includes(wid)) && fresh(e));
   const events = [];
   const roll = Math.random();
   if (roll < 0.30) return events;                      // 30%: no events
@@ -88,6 +92,7 @@ export function rollDailyEvents(state) {
     events.push(e1, e2);
   }
   events.sort((a, b) => a.tier - b.tier);              // crisis always last
+  state.eventSeen = { ...(state.eventSeen || {}), ...Object.fromEntries(events.map((e) => [e.id, state.day])) };
   return events;
 }
 

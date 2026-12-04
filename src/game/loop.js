@@ -14,7 +14,7 @@ import { Keys, nearest, firstTarget, pickInDirection, center } from '../engine/k
 const KEY_HINT = 'Keyboard: arrows move, Enter or Space taps (hold to hold), Esc goes back.';
 import { createQTE } from './microgames.js';
 import { MIN_STOCK } from './longform.js';
-import { rollDailyEvents, generateMorningFlavor } from './events.js';
+import { EVENTS, rollDailyEvents, generateMorningFlavor } from './events.js';
 import { rollWeather } from './weather.js';
 import { neighborBeat } from './neighbor.js';
 import { recallCard } from './recall.js';
@@ -162,7 +162,7 @@ export class Game {
     // The app was closed (or Android ended it) in the middle of a gig. Put the job back on the
     // board and roll the day back to the moment it was accepted: nothing lost, nothing gained.
     this.message = '';
-    if (state.activeGig && state.activeGig.gig) {
+    if (state.activeGig && state.activeGig.gig && !state.activeGig.result) {
       const a = state.activeGig;
       Object.assign(state, a.before || {});
       state.todayGigs = [a.gig, ...(state.todayGigs || [])];
@@ -182,6 +182,63 @@ export class Game {
     this.qteIntroHold = false;   // first time this microgame: its how-to card waits for a tap
     // Every real button press clicks and (on Android) ticks the vibration motor, from one place.
     UI.onPress = () => { audio.playClick(); audio.haptic(); };
+    this.restoreUnfinished();
+  }
+
+  /** Pick up whatever was on screen when the game was closed (2026-12-04): a finished challenge
+   *  whose receipt had not printed, an open bills night, its wrap-up, a sick day, and morning cards
+   *  not yet dealt with. Closing the game is never a way to undo bad luck or to pay twice. */
+  restoreUnfinished() {
+    const s = this.state;
+    if (this.phase !== 'MORNING') return;
+    const a = s.activeGig;
+    if (a?.gig && a.result) {
+      this.currentGig = a.gig;
+      this.snapshot = { cash: a.before.cash, stress: a.before.stress, rep: a.before.reputation, energy: a.before.energy };
+      this.outcomeTexts = a.outcomeTexts || [];
+      this.finishGig(a.result);
+      this.transition = null;
+      this.phase = 'RESULTS';
+      this.resumePrompt = false;
+      return;
+    }
+    this.restDay = s.restDayNum === s.day;
+    if (s.billNight) {
+      this.billsOpen = true;
+      this.billsPaid = { ...s.billNight.paid };
+      this.billsPartial = s.billNight.partial;
+      this.billsPaidEarly = s.billNight.early;
+      this.phase = 'EVENING';
+    } else if (s.wrapUpPending) {
+      this.wrapUpOpen = true;
+      this.phase = 'EVENING';
+    }
+    if (s.owedCards?.day === s.day) this.eventQueue = s.owedCards.events.map((k) => this.owedCard(k)).filter(Boolean);
+  }
+
+  /** A morning card by the key it was saved under. */
+  owedCard(key) {
+    const build = { neighbor: neighborBeat, due: storyDueCard, story: storyBeatCard, surprise: surpriseCard }[key];
+    const card = build ? build(this.state) : EVENTS.find((e) => e.id === key);
+    return card ? { ...card, owed: key } : null;
+  }
+
+  /** A morning card has had its effect: it is no longer owed. */
+  settleCard(card) {
+    const o = this.state.owedCards;
+    const key = card?.owed || card?.id;
+    if (o && key) o.events = o.events.filter((k) => k !== key);
+  }
+
+  saveBillNight() {
+    if (this.billsOpen) this.state.billNight = { paid: { ...this.billsPaid }, partial: this.billsPartial || 0, early: !!this.billsPaidEarly };
+  }
+
+  phoneCutMessage() {
+    const s = this.state;
+    return s.cash < s.unpaidPhone
+      ? `Phone's cut off. Earn the $${s.unpaidPhone} with a late side hustle this evening, then pay it.`
+      : `Phone's cut off. Pay the $${s.unpaidPhone} bill to see listings.`;
   }
 
   /** Open the creator from the apartment to change the look mid-run. */
@@ -275,6 +332,7 @@ export class Game {
     this.restDay = false;
     if (s.health <= 0) {
       this.restDay = true;
+      s.restDayNum = s.day;
       s.monthMath.sickDays += 1;
       s.health = Math.min(100, s.health + 20);
       this.ticker = { lines: [], idx: 0, t: 0 };
@@ -292,7 +350,7 @@ export class Game {
     if (this.eventQueue.some((e) => e.effect || e.choices)) s.weekStats.daysWithEvents += 1;
     // Dee across the hall opens each new week (src/game/neighbor.js).
     const beat = inTutorial ? null : neighborBeat(s);
-    if (beat) this.eventQueue.unshift(beat);
+    if (beat) this.eventQueue.unshift({ ...beat, owed: 'neighbor' });
     // ...and the morning after each visit, one earlier takeaway comes back as a question (recall.js).
     const quiz = inTutorial ? null : recallCard(s);
     if (quiz) this.eventQueue.unshift(quiz);
@@ -301,9 +359,9 @@ export class Game {
     if (!inTutorial) {
       s.story = s.story || {};
       const due = storyDueCard(s);
-      if (due) this.eventQueue.unshift(due);
+      if (due) this.eventQueue.unshift({ ...due, owed: 'due' });
       const beatCard = storyBeatCard(s);
-      if (beatCard) this.eventQueue.push(beatCard);
+      if (beatCard) this.eventQueue.push({ ...beatCard, owed: 'story' });
       if (!s.story.introShown) {
         const intro = storyIntroCard({ ...s, day: 1 });
         // First thing on a run's opening morning; a save from before stories existed hears it last.
@@ -320,8 +378,10 @@ export class Game {
       if (otis) this.eventQueue.push(otis);
       // Tight and Brutal months: this week's surprise cost, a card with three ways out (month.js).
       const surprise = surpriseCard(s);
-      if (surprise) this.eventQueue.push(surprise);
+      if (surprise) this.eventQueue.push({ ...surprise, owed: 'surprise' });
     }
+    // Only cards that can cost or change something are owed; offers and flavour are not.
+    s.owedCards = { day: s.day, events: this.eventQueue.map((e) => e.owed || (EVENTS.some((x) => x.id === e.id) ? e.id : null)).filter(Boolean) };
     s.save();
   }
 
@@ -382,12 +442,15 @@ export class Game {
     if (e && e.tier === 3) audio.playSting();     // crisis lands with weight
     if (e && e.effect) {
       this.eventOutcome = e.effect(this.state) || '';
+      this.settleCard(e);
       this.state.clamp();
       this.state.save();
     }
   }
 
   chooseEventOption(opt) {
+    if (!this.activeEvent?.choices) return;   // a second tap queued behind the first (2026-12-04)
+    this.settleCard(this.activeEvent);
     this.eventOutcome = opt.apply(this.state) || '';
     // `after`: an option may explain itself once chosen (the recall card's answer and reason).
     this.activeEvent = { ...this.activeEvent, choices: null, resolved: true, subtext: opt.after || this.activeEvent.subtext };
@@ -434,7 +497,7 @@ export class Game {
   goBrowse() {
     const s = this.state;
     if (this.restDay) { this.message = "You're too sick to work today."; return; }
-    if (s.phoneCut) { this.message = 'Phone service is cut — pay the bill to see listings.'; return; }
+    if (s.phoneCut) { this.message = this.phoneCutMessage(); return; }
     if (s.listingsLockedToday) { this.message = 'Your phone is dead. No listings today.'; return; }
     this.selectedGig = null;
     this.listScroll = 0;
@@ -777,6 +840,8 @@ export class Game {
       this.billsPaid = { rent: !!s.rentPrepaid, phone: false, food: false };
       this.billsPaidEarly = !!s.rentPrepaid;
       s.rentPrepaid = false;   // used up: next week's rent is due as normal
+      this.saveBillNight();
+      s.save();
     }
     // A late-night ping: someone wants you at 6 a.m. tomorrow. Whether you take it is the
     // work-life-balance beat — the modal shows tomorrow's energy either way.
@@ -908,6 +973,7 @@ export class Game {
     if (kind === 'rent') { s.unpaidRent = 0; s.rentOverdueDays = 0; s.rentGraceDays = 0; s.rentCredit = 0; this.billsPartial = 0; }
     if (kind === 'phone') { s.unpaidPhone = 0; s.phoneCut = false; }
     audio.playCashOut();
+    this.saveBillNight();
     s.save();
   }
 
@@ -939,6 +1005,7 @@ export class Game {
     const msg = `Paid $${amt} toward rent. ${grace ? 'The landlord gives you a grace week.' : 'Pay half or more to earn a grace week.'}`;
     if (this.billsOpen) this.billsHint = { kind: 'rent', text: msg, at: performance.now() };
     else this.message = msg;
+    this.saveBillNight();
     s.save();
   }
 
@@ -1020,12 +1087,15 @@ export class Game {
     s.daysUntilBills = 7;
     this.billsOpen = false;
     this.wrapUpOpen = true;   // weekly wrap-up follows bills
+    s.billNight = null;
+    s.wrapUpPending = true;
     s.save();
   }
 
   finishWrapUp() {
     const s = this.state;
     this.wrapUpOpen = false;
+    s.wrapUpPending = false;
     const questLine = appWeekEnd(s);
     if (questLine) this.message = questLine;
     s.weekNumber += 1;
@@ -1250,6 +1320,8 @@ export class Game {
         if (this.qte.done && !this.resultLessonChecked) {
           this.resultLessonChecked = true;
           this.resultLessonKnown = this.lessonKnown(this.qte.result?.lesson);
+          const a = this.state.activeGig;
+          if (a && this.qteKind === 'skill') { a.result = this.qte.result; a.outcomeTexts = this.outcomeTexts; this.state.save(); }
         }
         if (this.qte.done && this.qteKind === 'skill' && !this.qteFxFired) {
           this.qteFxFired = true;
