@@ -41,6 +41,12 @@ function shuffle(arr, rand = Math.random) {
   return a;
 }
 
+/** The still cue that replaces the shake under Reduce Motion: 0 (calm hands) to 1 (the most stress
+ *  can shake them), from the same difficulty that sets the shake's size. */
+export function stressEdge(d) {
+  return Math.max(0, Math.min(1, (d - 1) / 0.8));
+}
+
 /** How far stress makes things drift under your finger, in logical px, at time t. */
 export function shakeOffset(d, t, seed = 0) {
   const a = Math.max(0, d - 1) * 7;
@@ -148,7 +154,7 @@ export class LiftOnThree {
   }
   render(ctx) {
     const cx = AREA.x + AREA.w / 2, floor = AREA.y + AREA.h - 70;
-    const sh = shakeOffset(this.d, this.t, this.idx);
+    const sh = shakeOffset(this.still ? 1 : this.d, this.t, this.idx);
     ctx.strokeStyle = '#8b5a2b'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(AREA.x + 30, floor); ctx.lineTo(AREA.x + AREA.w - 30, floor); ctx.stroke();
     const ok = this.feedback?.ok, lifted = this.tapped && ok ? Math.min(1, (0.85 - this.rest) / 0.4) : 0;
@@ -218,7 +224,7 @@ export class UntangleLeash {
   targets() { return this.dogs.filter((d) => !d.free).map((d) => { const p = this.dogPos(d); return { x: p.x - 34, y: p.y - 34, w: 68, h: 68, label: DOG_NAMES[d.i] }; }); }
   top() { return this.stack[this.stack.length - 1]; }
   dogPos(dog) {
-    const s = shakeOffset(this.d, this.t, dog.i);
+    const s = shakeOffset(this.still ? 1 : this.d, this.t, dog.i);
     // a freed dog wags for a moment (side to side), then settles
     const wag = dog.free && this.t - dog.freedAt < 0.7 ? Math.sin((this.t - dog.freedAt) * 30) * 5 : 0;
     return { x: dog.x + s.x + wag, y: dog.y + s.y };
@@ -340,7 +346,7 @@ export class PackTheCar {
   }
   handleTap(pt) {
     if (this.done) return;
-    const s = shakeOffset(this.d, this.t);
+    const s = shakeOffset(this.still ? 1 : this.d, this.t);
     const gx = pt.x - GRID.x - s.x, gy = pt.y - GRID.y - s.y;
     if (gx >= 0 && gy >= 0 && gx < GRID.cols * GRID.cell && gy < GRID.rows * GRID.cell) { this.place(Math.floor(gx / GRID.cell), Math.floor(gy / GRID.cell)); return; }
     if (inRect(pt, this.preview)) { this.rotate(); return; }
@@ -356,7 +362,7 @@ export class PackTheCar {
   }
   render(ctx) {
     timerBar(ctx, this.timeLeft / this.timeMax);
-    const s = shakeOffset(this.d, this.t);
+    const s = shakeOffset(this.still ? 1 : this.d, this.t);
     drawText(ctx, 'The trunk', GRID.x + (GRID.cols * GRID.cell) / 2, GRID.y - 14, { size: 15, weight: 'bold', color: '#c9a876', align: 'center' });
     // the floor of the trunk, where heavy things belong
     ctx.fillStyle = 'rgba(255, 210, 122, 0.18)';
@@ -512,7 +518,7 @@ export class RakeThePile {
       ctx.beginPath(); ctx.ellipse(this.pile.x, this.pile.y, this.pile.r, this.pile.r * grown, 0, 0, Math.PI * 2); ctx.fill();
       drawText(ctx, this.downwind ? 'The pile (downwind)' : 'The pile (upwind)', this.pile.x, this.pile.y + this.pile.r * 0.65 + 18, { size: 14, weight: 'bold', color: this.downwind ? '#9fe0b5' : '#ffb3a8', align: 'center', outline: true });
     }
-    const s = shakeOffset(this.d, this.t);
+    const s = shakeOffset(this.still ? 1 : this.d, this.t);
     if (this.gust > 0) {
       // wind streaks blowing the way the wind goes
       ctx.strokeStyle = 'rgba(214, 234, 248, 0.45)'; ctx.lineWidth = 2;
@@ -584,7 +590,7 @@ export class ProofreadFlyer {
     const card = { x: AREA.x + 50, y: AREA.y + 62, w: AREA.w - 100, h: AREA.h - 122 };
     ctx.fillStyle = '#f7f1e3'; roundRectPath(ctx, card.x, card.y, card.w, card.h, 6); ctx.fill();
     ctx.strokeStyle = '#8b5a2b'; ctx.lineWidth = 2; roundRectPath(ctx, card.x, card.y, card.w, card.h, 6); ctx.stroke();
-    const s = shakeOffset(this.d, this.t);
+    const s = shakeOffset(this.still ? 1 : this.d, this.t);
     const size = 22, lineH = 40, space = 9;
     ctx.font = `${size}px system-ui, sans-serif`;
     let x = card.x + 26, y = card.y + 56;
@@ -662,7 +668,7 @@ export class SortReturns {
   }
   handleTap(pt) {
     if (this.done || this.pause > 0) return;
-    const s = shakeOffset(this.d, this.t);
+    const s = shakeOffset(this.still ? 1 : this.d, this.t);
     const b = this.bins.find((x) => inRect({ x: pt.x - s.x, y: pt.y - s.y }, x));
     if (b) this.judge(b.id);
   }
@@ -683,7 +689,7 @@ export class SortReturns {
     drawText(ctx, `Tags on: ${item.tags ? 'yes' : 'no'}`, card.x + card.w / 2, card.y + 114, { size: 18, color: item.tags ? '#2ecc71' : '#ff8a7e', align: 'center' });
     if (item.finalSale) drawText(ctx, 'FINAL SALE', card.x + card.w / 2, card.y + 140, { size: 13, weight: 'bold', color: '#ffd27a', align: 'center' });
     if (this.feedback) drawText(ctx, this.feedback.text, AREA.x + AREA.w / 2, card.y + card.h + 26, { size: 17, weight: 'bold', color: this.feedback.right ? '#2ecc71' : '#ff8a7e', align: 'center', outline: true });
-    const s = shakeOffset(this.d, this.t);
+    const s = shakeOffset(this.still ? 1 : this.d, this.t);
     for (const b of this.bins) {
       const hopK = this.hop && this.hop.id === b.id ? (this.t - this.hop.t) / 0.28 : 2;
       const hy = hopK >= 0 && hopK < 1 ? -Math.sin(hopK * Math.PI) * 9 : 0;
@@ -730,7 +736,7 @@ export class AssembleSteps {
   targets() { return this.cards.filter((c) => !c.done).map((c) => ({ ...c.box, label: c.text })); }
   handleTap(pt) {
     if (this.done) return;
-    const s = shakeOffset(this.d, this.t);
+    const s = shakeOffset(this.still ? 1 : this.d, this.t);
     const c = this.cards.find((x) => !x.done && inRect({ x: pt.x - s.x, y: pt.y - s.y }, x.box));
     if (!c) return;
     if (c.i === this.next) {
@@ -751,7 +757,7 @@ export class AssembleSteps {
   render(ctx) {
     timerBar(ctx, this.timeLeft / this.timeMax);
     drawText(ctx, `Building: ${this.recipe.piece}`, AREA.x + AREA.w / 2, AREA.y + 80, { size: 16, weight: 'bold', color: '#c9a876', align: 'center' });
-    const s = shakeOffset(this.d, this.t);
+    const s = shakeOffset(this.still ? 1 : this.d, this.t);
     for (const c of this.cards) {
       const pop = c.done && this.t - c.doneAt < 0.2 ? 1 + 0.08 * (1 - (this.t - c.doneAt) / 0.2) : 1;
       const b = { x: c.box.x + s.x - (c.box.w * (pop - 1)) / 2, y: c.box.y + s.y - (c.box.h * (pop - 1)) / 2, w: c.box.w * pop, h: c.box.h * pop };
@@ -840,7 +846,7 @@ export class PercentTutor {
   }
   handleTap(pt) {
     if (this.done || this.reveal) return;
-    const s = shakeOffset(this.d, this.t);
+    const s = shakeOffset(this.still ? 1 : this.d, this.t);
     const b = this.buttons.find((x) => inRect({ x: pt.x - s.x, y: pt.y - s.y }, x));
     if (b) this.answer(b.opt);
   }
@@ -854,7 +860,7 @@ export class PercentTutor {
     timerBar(ctx, this.reveal ? 0 : this.qLeft / this.perQ);
     const p = this.current();
     drawWrapped(ctx, p.q, AREA.x + AREA.w / 2, AREA.y + 98, AREA.w - 80, 26, { size: 20, weight: 'bold', display: false, color: '#ffffff', align: 'center' });
-    const s = shakeOffset(this.d, this.t);
+    const s = shakeOffset(this.still ? 1 : this.d, this.t);
     this.buttons = p.options.map((opt, i) => ({ opt, x: AREA.x + 45 + i * 180, y: AREA.y + 170, w: 150, h: 64 }));
     for (const b of this.buttons) {
       let fill = '#2b3d4f';
@@ -943,7 +949,7 @@ export class FrameShot {
   }
   handleTap(pt) {
     if (this.done || this.reveal) return;
-    const s = shakeOffset(this.d, this.t);
+    const s = shakeOffset(this.still ? 1 : this.d, this.t);
     const spot = FRAME_SPOTS.find((sp) => { const p = this.spotPos(sp); return Math.hypot(pt.x - s.x - p.x, pt.y - s.y - p.y) <= 34; });
     if (spot) this.place(spot.id);
   }
@@ -957,7 +963,7 @@ export class FrameShot {
     timerBar(ctx, this.reveal ? 0 : this.shotLeft / this.perShot);
     const shot = this.current();
     drawText(ctx, shot.label, AREA.x + AREA.w / 2, AREA.y + 80, { size: 17, weight: 'bold', color: '#ffd27a', align: 'center' });
-    const s = shakeOffset(this.d, this.t);
+    const s = shakeOffset(this.still ? 1 : this.d, this.t);
     ctx.fillStyle = 'rgba(10, 10, 14, 0.85)'; ctx.fillRect(VF.x + s.x, VF.y + s.y, VF.w, VF.h);
     ctx.strokeStyle = 'rgba(240, 240, 240, 0.35)'; ctx.lineWidth = 1;
     for (let k = 1; k <= 2; k++) {
@@ -1004,5 +1010,9 @@ export const MICROGAME_BY_TREE = {
 
 export function createQTE(gig, state) {
   const Cls = MICROGAME_BY_TREE[gig.choiceTree] ?? LiftOnThree;
-  return new Cls(state);
+  const q = new Cls(state);
+  // Reduce Motion (2026-12-03, reviewer Q1): stress no longer moves the targets. The tension shows
+  // as a still red edge instead (screens.js minigamePanel, stressEdge).
+  q.still = !!state.settings?.reduceMotion;
+  return q;
 }

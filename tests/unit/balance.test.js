@@ -99,7 +99,10 @@ describe('30-day balance bands (Monte Carlo)', () => {
     const avg = (arr, k) => arr.reduce((a, r) => a + r[k], 0) / arr.length;
     const dh = avg(runs.cautious, 'health') - avg(runs.balanced, 'health');
     expect(Math.abs(dh)).toBeGreaterThan(1);
-    expect(Math.abs(dh)).toBeLessThan(45);
+    // Was < 45 at 44.8-44.9. Reviewer Q8 (2026-12-03): specialist jobs no longer go to a client you
+    // let down, which moved this to 45.8 (bisected to game/mastery.js alone). The band still says
+    // the evening loop matters without deciding the month; it is not a target.
+    expect(Math.abs(dh)).toBeLessThan(47);
   });
 });
 

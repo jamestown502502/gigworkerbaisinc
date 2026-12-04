@@ -18,7 +18,7 @@ export const BACKGROUNDS = [
   { id: 'mover', name: 'Ex-Mover', unlockRun: 2,
     text: 'Starts with Work Gloves; physical gigs pay 10% more. Creative work needs 3 stars.' },
   { id: 'artschool', name: 'Art School Dropout', unlockRun: 3,
-    text: 'Creative gigs open at 1 star. You start with $120 instead of $200.' },
+    text: 'Creative gigs open at 1 star. You start with $80 less cash.' },
   { id: 'nightowl', name: 'Night Owl', unlockRun: 4,
     text: 'Late hustles pay 50% more and tire you less, but mornings start 10 energy lower.' },
   { id: 'local', name: 'Neighborhood Kid', unlockRun: 5,
@@ -37,7 +37,8 @@ export function backgroundsOpen(state) {
 export function applyBackgroundStart(state) {
   const b = backgroundOf(state).id;
   if (b === 'mover' && !state.upgradesOwned.includes('Work Gloves')) { state.upgradesOwned.push('Work Gloves'); state.hasGloves = true; }
-  if (b === 'artschool') { state.cash = 120; state.weekStats.startingCash = 120; }
+  // $80 under the month type's start ($200 -> $120 on Steady), never a head start on a hard month.
+  if (b === 'artschool') { state.cash = Math.max(0, state.cash - 80); state.weekStats.startingCash = state.cash; }
 }
 
 /** Reputation needed before creative gigs reach the board. */

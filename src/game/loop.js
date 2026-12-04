@@ -13,6 +13,7 @@ import { Keys, nearest, firstTarget, pickInDirection, center } from '../engine/k
 
 const KEY_HINT = 'Keyboard: arrows move, Enter or Space taps (hold to hold), Esc goes back.';
 import { createQTE } from './microgames.js';
+import { MIN_STOCK } from './longform.js';
 import { rollDailyEvents, generateMorningFlavor } from './events.js';
 import { rollWeather } from './weather.js';
 import { neighborBeat } from './neighbor.js';
@@ -448,6 +449,8 @@ export class Game {
     const need = travelCost(gig, s) + gigEnergyCost(gig, s);
     if (s.energy < need) return { ok: false, reason: `Not enough energy — this needs ${need}, you have ${Math.round(s.energy)}.` };
     if (gig.hours > s.hoursLeft) return { ok: false, reason: `Not enough hours left today (${gig.hours}h needed, ${s.hoursLeft}h left).` };
+    // The stall's stock is paid up front, from your own cash (reviewer Q6, 2026-12-03).
+    if (gig.choiceTree === 'marketDay' && s.cash < MIN_STOCK) return { ok: false, reason: `The stall needs at least $${MIN_STOCK} of thrift stock up front. You have $${Math.floor(s.cash)}.` };
     return { ok: true, need };
   }
 
@@ -637,7 +640,7 @@ export class Game {
     // scam roll — risk% chance the client stiffs you, worse with flaky clients
     let scamText = '';
     const scamChance = gig.risk * (gig.clientReliability <= 2 ? 1.5 : 1) * (gig.isRepeat ? 0.5 : 1) * scamMultiplier(s.twist) * backgroundScamMultiplier(s);
-    if (Math.random() * 100 < scamChance) {
+    if (Math.random() * 100 < scamChance && payout > 0) {   // nothing to withhold from a job run at a loss
       const kept = Math.random() * 0.5;
       const lost = payout - Math.round(payout * kept);
       s.monthMath.lostToNonPayment += Math.max(0, lost);
@@ -1085,6 +1088,7 @@ export class Game {
     const unanswered = this.ping && !this.ping.resolved;
     // Day 30 is the run. The summary comes first; Free Play is an explicit choice (QA #4).
     if (!s.freePlay && s.day >= RUN_LENGTH_DAYS) {
+      appNight(s, s.gigHistory.filter((g) => g.day === s.day).length);   // day 30 counts too (reviewer Q7)
       s.runComplete = true;
       s.save();
       this.setPhase('SUMMARY', 'paper');
@@ -1453,7 +1457,9 @@ export class Game {
     const s = this.state;
     const where = { CREATE: 'Character creator', MORNING: `Morning, day ${s.day}`, BROWSE: `Job board, ${s.todayGigs.length} gigs`, TRAVEL: 'Traveling to the job',
       GIG: this.currentGig ? `At the job: ${this.currentGig.title}` : 'At the job', RESULTS: 'Receipt', EVENING: `Evening, day ${s.day}`, EVENING_GAME: 'Evening', SUMMARY: 'Thirty days done', GAMEOVER: 'Evicted' }[this.phase];
-    const said = [where, this.activeEvent?.text, this.pendingOutcome?.text, this.message].filter(Boolean).join('. ');
+    // What a challenge shows as a picture (a face, an order, a buyer), in words (reviewer Q9).
+    const shows = q && q.a11yText ? q.a11yText() : '';
+    const said = [where, this.activeEvent?.text, this.pendingOutcome?.text, shows, this.message].filter(Boolean).join('. ');
     if (said !== this._lastSaid) { this._lastSaid = said; announce(said); }
   }
 

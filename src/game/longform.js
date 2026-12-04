@@ -7,7 +7,7 @@
 //   Delivery Driver -> RUSH!    orders ping in; the app shows pay per order, the game shows what
 //                               you really make per hour after gas and wear
 //   Flea Market     -> MARKET!  buy thrift stock on a budget, then haggle with buyers you must read
-import { difficultyFactor, AREA, drawFace } from './qte.js';
+import { difficultyFactor, AREA, drawFace, FACE_WORDS } from './qte.js';
 import { drawText, drawWrapped, roundRectPath } from '../ui/text.js';
 import { playTick, playSuccess, playFail, playError, playGood, playBuzz, playCashIn, haptic } from '../engine/audio.js';
 import { easeOutBack, easeOutCubic } from '../ui/juice.js';
@@ -115,6 +115,12 @@ export class RushShift {
     const b = this.buttons.find((x) => inRect(pt, x));
     if (b) b.onTap();
   }
+  /** The order on the phone, in words (loop.js syncAccessibility puts it in the live region). */
+  a11yText() {
+    if (this.done || !this.order) return '';
+    const o = this.order;
+    return `New order: ${money(o.pay)} for ${o.miles} miles, about ${o.minutes} minutes`;
+  }
   finish() {
     this.order = null;
     const rate = this.realHourly();
@@ -156,8 +162,8 @@ export class RushShift {
       drawText(ctx, `${o.miles} mi  ·  about ${o.minutes} min`, cx, card.y + 96, { size: 16, color: '#e0e0e0', align: 'center' });
       ctx.fillStyle = '#3a2d1f'; ctx.fillRect(card.x + 20, card.y + 118, card.w - 40, 8);
       ctx.fillStyle = '#5dade2'; ctx.fillRect(card.x + 20, card.y + 118, (card.w - 40) * Math.max(0, this.decideLeft / this.decideMax), 8);
-      const dec = { x: AREA.x + 150, y: AREA.y + 262, w: 140, h: 52, onTap: () => this.decline() };
-      const acc = { x: AREA.x + 310, y: AREA.y + 262, w: 140, h: 52, onTap: () => this.accept() };
+      const dec = { x: AREA.x + 150, y: AREA.y + 262, w: 140, h: 52, label: 'Decline order', onTap: () => this.decline() };
+      const acc = { x: AREA.x + 310, y: AREA.y + 262, w: 140, h: 52, label: `Accept order: ${money(o.pay)}, ${o.miles} miles`, onTap: () => this.accept() };
       this.buttons.push(dec, acc);
       btn(ctx, dec, '#6b3a2e', 'Decline'); btn(ctx, acc, '#2c6e49', 'Accept');
     } else if (this.driving) {
@@ -189,6 +195,12 @@ export const THRIFT_ITEMS = [
   { name: 'Leather boots', cost: 15, lo: 28, hi: 42 },
   { name: 'Picture frames', cost: 6, lo: 6, hi: 10 },
 ];
+/** The cheapest stock: below this much cash the stall cannot open (loop.js canAffordGig). */
+export const MIN_STOCK = Math.min(...THRIFT_ITEMS.map((it) => it.cost));
+/** What the player can spend on stock: their own cash, up to the stall's $30 (reviewer Q6). */
+export function stockBudget(state) {
+  return Math.max(0, Math.min(MARKET_BUDGET, Math.floor(state?.cash ?? MARKET_BUDGET)));
+}
 /** How each kind of buyer opens, and what they will accept. Readable from the face and the cue. */
 export const BUYERS = {
   eager: { feeling: 'grateful', offer: 0.7, accepts: ['take', 'half', 'hold'], cue: 'Already holding it up to the light.' },
@@ -223,6 +235,7 @@ export class MarketDay {
     this.rand = rand;
     this.d = difficultyFactor(state);
     this.stage = 'buy';
+    this.budget = stockBudget(state);
     this.picked = new Set();
     this.buyLeft = 24 / this.d; this.buyMax = this.buyLeft;
     this.customers = []; this.idx = 0; this.feedback = null;
@@ -235,7 +248,7 @@ export class MarketDay {
   toggle(i) {
     if (this.stage !== 'buy') return;
     if (this.picked.has(i)) { this.picked.delete(i); playTick(); return; }
-    if (this.spent() + THRIFT_ITEMS[i].cost > MARKET_BUDGET) { this.flash = 1.2; playError(); return; }
+    if (this.spent() + THRIFT_ITEMS[i].cost > this.budget) { this.flash = 1.2; playError(); return; }
     this.picked.add(i); playTick();
   }
   openStall() {
@@ -284,13 +297,21 @@ export class MarketDay {
     const b = this.buttons.find((x) => inRect(pt, x));
     if (b) b.onTap();
   }
+  /** The buyer at the stall, in words: the offer, the face's features and the cue (never the kind). */
+  a11yText() {
+    if (this.done || this.stage !== 'sell' || this.feedback) return '';
+    const c = this.customers[this.idx];
+    if (!c) return '';
+    const p = marketPrices(c.item, c.kind);
+    return `Buyer ${this.idx + 1}: "Would you take $${p.take} for the ${c.item.name.toLowerCase()}?" Their face: ${FACE_WORDS[BUYERS[c.kind].feeling]}. ${BUYERS[c.kind].cue} Listed at $${p.hold}, you paid $${c.item.cost}`;
+  }
   finish() {
     const spent = this.spent();
     const profit = this.sales - spent;
     const bestSell = this.customers.reduce((a, c) => a + bestSale(c.item, c.kind), 0);
     const sellSkill = bestSell > 0 ? Math.max(0, this.sales) / bestSell : 0;
     const buyMargin = this.customers.reduce((a, c) => a + (c.item.lo + c.item.hi) / 2 - c.item.cost, 0);
-    const buySkill = Math.max(0, buyMargin) / bestBuyMargin();
+    const buySkill = Math.max(0, buyMargin) / Math.max(1, bestBuyMargin(THRIFT_ITEMS, this.budget));
     const score = Math.round(Math.min(1, sellSkill) * 70 + Math.min(1, buySkill) * 30);
     this.result = {
       success: score >= 60 && profit > 0, score, lesson: LONGFORM_LESSONS.market, profit,
@@ -307,7 +328,7 @@ export class MarketDay {
       ctx.fillStyle = '#2ecc71'; ctx.fillRect(AREA.x + 20, AREA.y + 52, (AREA.w - 40) * Math.max(0, this.buyLeft / this.buyMax), 6);
       drawText(ctx, 'The thrift store, 8 a.m.: pick your stock', cx, AREA.y + 80, { size: 16, weight: 'bold', color: '#c9a876', align: 'center' });
       THRIFT_ITEMS.forEach((it, i) => {
-        const b = { x: AREA.x + 22 + (i % 3) * 190, y: AREA.y + 94 + Math.floor(i / 3) * 100, w: 176, h: 88, onTap: () => this.toggle(i) };
+        const b = { x: AREA.x + 22 + (i % 3) * 190, y: AREA.y + 94 + Math.floor(i / 3) * 100, w: 176, h: 88, label: `${it.name}, costs $${it.cost}, sells $${it.lo} to $${it.hi}`, onTap: () => this.toggle(i) };
         this.buttons.push(b);
         const on = this.picked.has(i);
         ctx.fillStyle = on ? '#1e4d33' : '#2b3d4f'; roundRectPath(ctx, b.x, b.y, b.w, b.h, 10); ctx.fill();   // selected green dark enough for gold text (AA)
@@ -316,9 +337,9 @@ export class MarketDay {
         drawText(ctx, `Costs $${it.cost}`, b.x + b.w / 2, b.y + 50, { size: 14, color: '#ffd27a', align: 'center' });
         drawText(ctx, `Sells $${it.lo}-${it.hi}`, b.x + b.w / 2, b.y + 72, { size: 14, color: '#e0e0e0', align: 'center' });
       });
-      const left = MARKET_BUDGET - this.spent();
-      drawText(ctx, this.flash > 0 ? 'Over budget. Put something back first.' : `Budget $${MARKET_BUDGET}   ·   Spent $${this.spent()}   ·   Left $${left}`, cx, AREA.y + 314, { size: 15, weight: 'bold', color: this.flash > 0 ? '#ff8a7e' : '#f5deb3', align: 'center' });
-      const open = { x: cx - 110, y: AREA.y + 330, w: 220, h: 48, onTap: () => this.openStall() };
+      const left = this.budget - this.spent();
+      drawText(ctx, this.flash > 0 ? 'Over budget. Put something back first.' : `Budget $${this.budget}   ·   Spent $${this.spent()}   ·   Left $${left}`, cx, AREA.y + 314, { size: 15, weight: 'bold', color: this.flash > 0 ? '#ff8a7e' : '#f5deb3', align: 'center' });
+      const open = { x: cx - 110, y: AREA.y + 330, w: 220, h: 48, label: 'Open the stall', onTap: () => this.openStall() };
       this.buttons.push(open);
       btn(ctx, open, this.picked.size ? '#2c6e49' : '#4a4a4a', 'Open the stall');
       return;
@@ -346,7 +367,7 @@ export class MarketDay {
       }
     } else {
       [['take', `Take $${p.take}`], ['half', `Meet halfway: $${p.half}`], ['hold', `Hold at $${p.hold}`]].forEach(([k, label], i) => {
-        const b = { x: AREA.x + 40, y: AREA.y + 190 + i * 56, w: AREA.w - 80, h: 48, onTap: () => this.respond(k) };
+        const b = { x: AREA.x + 40, y: AREA.y + 190 + i * 56, w: AREA.w - 80, h: 48, label, onTap: () => this.respond(k) };
         this.buttons.push(b);
         btn(ctx, b, ['#2b3d4f', '#3d4d5c', '#5d4023'][i], label, 16);
       });

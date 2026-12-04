@@ -163,8 +163,9 @@ export class GameState {
     const monthType = this.monthType || 'steady';
     // Welcome back says which run this is and how the last one ended, so a fresh Day 1 after a
     // finished month never reads as lost progress (QA round 3 #11).
-    const runNumber = (this.runNumber || 1) + 1;
-    const lastRun = this.characterCreated && (this.day > 1 || this.gigsCompleted > 0)
+    const played = this.characterCreated && (this.day > 1 || this.gigsCompleted > 0);
+    const runNumber = (this.runNumber || 1) + (played ? 1 : 0);   // an unplayed run is not a run (reviewer Q12)
+    const lastRun = played
       ? { day: Math.min(this.day, RUN_LENGTH_DAYS), cash: Math.round(this.cash), complete: !!this.runComplete || this.day > RUN_LENGTH_DAYS, evicted: this.rentOverdueDays >= 14 }
       : this.lastRun;
     localStorage.removeItem('gigWorkerState');

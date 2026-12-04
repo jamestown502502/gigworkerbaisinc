@@ -60,7 +60,7 @@ export function generateDailyGigs(state) {
     gigs.push(g);
   }
   // A Pro's specialist job (game/mastery.js) heads the board on the days it comes up.
-  const special = specialistGig(state, GIG_TEMPLATES, (t) => instantiate(t, state));
+  const special = specialistGig(state, GIG_TEMPLATES, (t) => instantiate(t, state), CLIENT_NAMES);
   if (special) gigs.push(special);
   for (let i = 0; i < count; i++) {
     const t = shuffled[i % shuffled.length];
