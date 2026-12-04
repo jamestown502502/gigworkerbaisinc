@@ -6,7 +6,12 @@
 // Costs are the money the job took out of your own pocket: spending on the job, gas and wear on a
 // delivery shift, thrift stock at the market. A pay cut or a client who short-changed you is not a
 // cost you paid; it is pay you did not get, and stays in the receipt as its own line.
+import { masteryPay } from './mastery.js';
+
 const COST_LINE = /^(Spent on the job|Gas and wear|Thrift stock)/;
+/** Jobs whose pay is mostly earned in the shift itself (game/longform.js): the listing shows only
+ *  the guaranteed base, so it has no honest per-hour estimate before the shift. */
+export const SHIFT_JOBS = ['rushShift', 'marketDay'];
 
 /** Dollars per hour, exact (the month's math shows cents). 0 for no hours. */
 export function perHourOf(dollars, hours) {
@@ -21,7 +26,9 @@ export function netFor(items, hours) {
   return { paid: kept + costs, costs, kept, hours, perHour: Math.round(perHourOf(kept, hours)) };
 }
 
-/** A job card's honest estimate: per hour IF it pays as listed. Never a promise. */
-export function listingRate(gig) {
-  return Math.round(perHourOf(gig.payout, gig.hours));
+/** A job card's honest estimate: per hour IF it pays as listed. Never a promise. With `state`, the
+ *  skill level the player already holds is counted, exactly as the receipt will pay it (reviewer
+ *  Q5); without it, the app's own view (game/app.js ranks its offers on the listing alone). */
+export function listingRate(gig, state = null) {
+  return Math.round(perHourOf(gig.payout + (state ? masteryPay(state, gig) : 0), gig.hours));
 }

@@ -9,6 +9,7 @@ import { RECALL_DAYS } from './recall.js';
 import { NEIGHBOR_BEATS } from './neighbor.js';
 import { daysToEviction } from './depth.js';
 import { RUN_LENGTH_DAYS } from '../engine/state.js';
+import { monthTypeOf, SURPRISE_DAYS } from './month.js';
 
 /** `bills`: { rent, phone, food } due on the next bills evening (rent 0 when prepaid). */
 export function weekPlan(s, bills) {
@@ -27,6 +28,9 @@ export function weekPlan(s, bills) {
     for (const c of s.contracts || []) {
       if (d >= c.nextDay && (d - c.nextDay) % c.every === 0) items.push({ kind: 'known', text: `${c.client}: booked $${c.payout}` });
     }
+    // Tight and Brutal months: a surprise cost lands on a known morning; its size is not known yet,
+    // so the cell names the day, not a dollar figure (reviewer Q13, 2026-12-03).
+    if (d > s.day && monthTypeOf(s).surprises && SURPRISE_DAYS.includes(d)) items.push({ kind: 'warn', text: 'Surprise cost' });
     if (STORY_DAYS.includes(d)) items.push({ kind: 'known', text: 'Story morning' });
     if (RECALL_DAYS.includes(d)) items.push({ kind: 'known', text: 'Recall quiz' });
     if (NEIGHBOR_BEATS[d]) items.push({ kind: 'known', text: 'Dee drops by' });

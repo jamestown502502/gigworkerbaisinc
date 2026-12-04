@@ -453,6 +453,16 @@ export const READ_CLIENT_SCENARIOS = [
     ] },
 ];
 const READ_FACE_AT = 0.7, READ_CUE1_AT = 1.5, READ_CUE2_AT = 2.4;
+/** The drawn face (drawFace) in words: what a sighted player sees, feature by feature. */
+export const FACE_WORDS = {
+  rushed: 'brows pulled down, mouth a flat line, glancing to the side',
+  suspicious: 'one eyebrow raised higher than the other, mouth turned down',
+  lonely: 'eyes lowered, a small smile',
+  embarrassed: 'eyes lowered, cheeks flushed, mouth crooked',
+  angry: 'brows pulled down hard, mouth turned down',
+  grateful: 'eyes up, a wide smile',
+  neutral: 'a still, unreadable face',
+};
 const FEELING_LABEL = { rushed: 'Rushed', suspicious: 'Wary', lonely: 'Lonely', embarrassed: 'Embarrassed', angry: 'Frustrated', grateful: 'Grateful' };
 /** The principle behind the good reply, per feeling: why it landed, so the next client with the same
  *  feeling and different words is readable too (2026-10-02). Shown on the result card. */
@@ -493,6 +503,16 @@ export class ReadClient {
   }
   /** How many of the reading cues are showing: 0 (just their words), 1 (face), 2-3 (body language). */
   cuesShown() { return this.readT < READ_FACE_AT ? 0 : this.readT < READ_CUE1_AT ? 1 : this.readT < READ_CUE2_AT ? 2 : 3; }
+  /** For the screen reader's live region (loop.js syncAccessibility): their words, then the face and
+   *  the body-language cues as each appears on screen. */
+  a11yText() {
+    if (this.done || this.step !== 0) return '';
+    const shown = this.cuesShown();
+    const parts = [`They say: ${this.s.line}`];
+    if (shown >= 1) parts.push(`Their face: ${FACE_WORDS[this.s.feeling] || FACE_WORDS.neutral}`);
+    parts.push(...(this.s.cues || []).slice(0, Math.max(0, shown - 1)));
+    return parts.join('. ');
+  }
   canPick() { return this.cuesShown() >= 1; }
   handleTap(pt) {
     if (this.done) return;
@@ -770,6 +790,12 @@ export class ThreadGame {
       this.timer += dt;
       if (this.timer >= this.perMsg) this.reply({ text: '(left on read)', tag: 'dis', heat: 14 });
     }
+  }
+  /** Their latest message, for the screen reader's live region, once it has landed (reviewer Q16). */
+  a11yText() {
+    if (this.done || this.theyTyping > 0) return '';
+    const last = [...this.log].reverse().find((m) => m.who === 'them');
+    return last ? `${this.mode === 'client' ? 'The client' : this.thread.title} says: ${last.text}` : '';
   }
   /** The kind reply to the message on screen: acknowledge (client) or ask about them (friend). */
   bestReply() { return this.thread.msgs[this.idx].replies.find((r) => r.tag === (this.mode === 'client' ? 'ack' : 'emp')); }

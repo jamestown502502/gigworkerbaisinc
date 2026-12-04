@@ -14,6 +14,7 @@
 // calls markOffers() when the board is rolled, loop.js calls noteAppJob() from finishGig,
 // appNight() from sleep, and appWeekEnd() when the week wraps.
 import { listingRate } from './pay.js';
+import { RUN_LENGTH_DAYS } from '../engine/state.js';
 
 export const APP_NAME = 'Hustl';
 export const STREAK_LENGTH = 3;
@@ -31,13 +32,19 @@ export function appOf(state) {
   return state.app;
 }
 
+/** The week's quest, or null for the stub after the fourth bills night (days 29-30): a 20-job
+ *  quest in two days could never be reached, and it vanished at the summary without being counted
+ *  (2026-12-03, reviewer Q7). Free play keeps the top quest every week. */
 export function questFor(state) {
-  return QUESTS[Math.min(QUESTS.length, Math.max(1, state.weekNumber || 1)) - 1];
+  const week = Math.max(1, state.weekNumber || 1);
+  if (!state.freePlay && 1 + (week - 1) * 7 + 6 > RUN_LENGTH_DAYS) return null;
+  return QUESTS[Math.min(QUESTS.length, week) - 1];
 }
 
 /** The week's quest as the board shows it. */
 export function questStatus(state) {
   const q = questFor(state);
+  if (!q) return { none: true, jobs: 0, bonus: 0, done: 0, left: 0, paid: false };
   const done = state.weekStats?.gigsDone || 0;
   const paid = appOf(state).questPaidWeek === (state.weekNumber || 1);
   return { ...q, done: Math.min(done, q.jobs), left: Math.max(0, q.jobs - done), paid };
@@ -89,7 +96,7 @@ export function noteAppJob(state, gig, kept) {
   // for this job yet when finishGig calls this, hence the + 1.
   const q = questFor(state);
   const week = state.weekNumber || 1;
-  if (app.questPaidWeek !== week && (state.weekStats?.gigsDone || 0) + 1 >= q.jobs) {
+  if (q && app.questPaidWeek !== week && (state.weekStats?.gigsDone || 0) + 1 >= q.jobs) {
     app.questPaidWeek = week;
     app.questsHit += 1;
     lines.push({ label: `${APP_NAME} quest: ${q.jobs} jobs this week`, amount: q.bonus });
@@ -102,6 +109,10 @@ export function noteAppJob(state, gig, kept) {
  *  priority. Returns a line for the morning when the priority has just dropped. */
 export function appNight(state, jobsToday) {
   const app = appOf(state);
+  // Once a night: day 30 is closed when the summary opens, and Free Play's first sleep must not
+  // count the same night again.
+  if (app.nightDay === state.day) return '';
+  app.nightDay = state.day;
   if (app.priorityDrop) app.dropDays += 1;
   if (app.lastPickDay === state.day || jobsToday === 0) return '';
   app.streak = 0;
@@ -117,7 +128,7 @@ export function appNight(state, jobsToday) {
 export function appWeekEnd(state) {
   const app = appOf(state);
   const q = questStatus(state);
-  if (q.paid) return '';
+  if (q.paid || q.none) return '';
   app.questsMissed += 1;
   return q.done > 0 ? `${APP_NAME} quest missed by ${q.left} job${q.left === 1 ? '' : 's'}: no bonus.` : '';
 }
@@ -140,10 +151,14 @@ export function appReport(state) {
         ? `With the streak bonus counted, the picks came to $${withBonus.toFixed(2)} an hour: this month the streak was worth chasing.`
         : `Even with the streak bonus counted, the picks came to $${withBonus.toFixed(2)} an hour: the streak cost you more than it paid.`);
     }
+  } else if (a.pickHours > 0) {
+    lines.push(`Every job you took was an App Pick. They paid $${pickRate.toFixed(2)} an hour, and there was nothing of your own choosing to set beside it.`);
   } else if (a.pickHours === 0) {
     lines.push('You never took an App Pick. The app always picks the longest job on the board, not the best paid.');
   }
   if (a.surgeJobs > 0) lines.push(`You took ${a.surgeJobs} surge job${a.surgeJobs === 1 ? '' : 's'}. Surge goes on the listing that paid least per hour, so check the hourly figure, not the badge.`);
+  // A streak still running when the month ended paid nothing for the picks toward it.
+  if (state.runComplete && a.streak % STREAK_LENGTH !== 0) lines.push(`Your streak stood at ${a.streak % STREAK_LENGTH} of ${STREAK_LENGTH} when the month ended: no bonus for those picks.`);
   if (a.dropDays > 0) lines.push(`Your priority was dropped for ${a.dropDays} day${a.dropDays === 1 ? '' : 's'}: fewer listings, for choosing your own jobs.`);
   return { lines, bonus: a.bonus, pickRate, otherRate };
 }

@@ -6,12 +6,12 @@ import { weekPlan } from '../game/week.js';
 import { InputManager } from '../engine/input.js';
 import { drawCharacter, moodFor, optionRow, pronounsFor, pronounPreview, randomLook, BUILDS, FACIAL_HAIR, HAIR_COLORS, HAIR_STYLES, PRONOUNS, SHIRT_COLORS, SKIN_TONES } from './character.js';
 import { travelCost } from '../game/gigs.js';
-import { UPGRADES, CONSUMABLES, EVENING_OPTIONS, PHONE, FOOD } from '../game/loop.js';
+import { UPGRADES, CONSUMABLES, EVENING_OPTIONS, PHONE, FOOD, RENT } from '../game/loop.js';
 import { drawText, drawWrapped, roundRectPath, wrapLines, setTextScale, systemPrefersLargeText, scaledSize } from './text.js';
 
 /** A line height for text of `size`, grown with Large Text the way drawWrapped grows it. */
 const lineFor = (size, px) => px * scaledSize(size) / size;
-import { twistOf, goalOf, windDownMultiplier } from '../game/twists.js';
+import { twistOf, goalOf, windDownMultiplier, rentExtra } from '../game/twists.js';
 import { playError, applyAudioSettings } from '../engine/audio.js';
 import { QTE_READY_DURATION } from '../game/qte.js';
 import { easeOutBack, receiptState, heartbeat } from './juice.js';
@@ -21,7 +21,8 @@ import { storyOf, storyEnding } from '../game/story.js';
 import { skillFor, transferFor } from '../game/skills.js';
 import { monthTitle } from '../game/mastery.js';
 import { APP_NAME, appReport } from '../game/app.js';
-import { MONTH_TYPES, monthTypeOf, billsMeter } from '../game/month.js';
+import { MONTH_TYPES, monthTypeOf, billsMeter, rentSurcharge } from '../game/month.js';
+import { stressEdge } from '../game/microgames.js';
 
 // ---------- immediate-mode UI ----------
 export const UI = {
@@ -664,8 +665,11 @@ function outcomeCard(ctx, game) {
 
 /** Shared frame for every minigame (skill QTE, EI game, evening game). */
 function minigamePanel(ctx, game) {
-  if (game.qteKind === 'skill' && game.qte && !game.qte.done && game.state.stress > 70) {
-    const a = game.state.settings.reduceMotion ? 0.12 : 0.1 + 0.3 * heartbeat(performance.now() / 1000);
+  // Under Reduce Motion the targets hold still (createQTE sets qte.still), so the stress that would
+  // have shaken them shows as a still red edge, as strong as the shake would have been.
+  const edge = game.qteKind === 'skill' && game.qte?.still && !game.qte.done ? stressEdge(game.qte.d || 1) : 0;
+  if (game.qteKind === 'skill' && game.qte && !game.qte.done && (game.state.stress > 70 || edge > 0.2)) {
+    const a = game.state.settings.reduceMotion ? Math.max(game.state.stress > 70 ? 0.12 : 0, edge > 0.2 ? 0.06 + 0.14 * edge : 0) : 0.1 + 0.3 * heartbeat(performance.now() / 1000);
     ctx.fillStyle = `rgba(200, 30, 30, ${a.toFixed(3)})`;
     ctx.fillRect(0, 60, 86, 540); ctx.fillRect(714, 60, 86, 540); ctx.fillRect(86, 534, 628, 66);
   }
@@ -1421,6 +1425,9 @@ export function monthMath(s) {
   const m = s.monthMath || {};
   const hours = m.paidHours || 0;
   const rate = perHourOf(s.totalEarned, hours);   // the same formula as every receipt (game/pay.js)
+  // This month's real weekly rent (2026-12-03, reviewer Q4: this was a fixed $600, so a Tight,
+  // Brutal or Rent Hike month understated the hours rent took).
+  const weekRent = RENT + rentExtra(s.twist) + rentSurcharge(s);
   return {
     hours, rate,
     earned: Math.round(s.totalEarned),
@@ -1429,9 +1436,13 @@ export function monthMath(s) {
     rentShare: s.totalEarned > 0 ? Math.round(((m.rentPaid || 0) / s.totalEarned) * 100) : 0,
     travelEnergy: Math.round(m.travelEnergy || 0),
     sickDays: m.sickDays || 0,
-    hoursForRent: rate > 0 ? Math.ceil(600 / rate) : null,
+    weekRent,
+    hoursForRent: rate > 0 ? Math.ceil(weekRent / rate) : null,
   };
 }
+
+/** The month in review's pages, in order (the press kit's "five-page month review"). */
+export const MONTH_REVIEW_PAGES = ['The numbers', 'Why it went this way', 'Your story', 'What you learned', 'What the app paid'];
 
 export function monthMathModal(ctx, game) {
   const k = monthMath(game.state);
@@ -1440,7 +1451,7 @@ export function monthMathModal(ctx, game) {
   UI.absorb();
   panel(ctx, 110, 40, 580, 520, { alpha: 0.98 });
   // Four pages: the numbers, why, your story, what you learned (QA round 4 depth pass).
-  const pages = ['The numbers', 'Why it went this way', 'Your story', 'What you learned', 'What the app paid'];
+  const pages = MONTH_REVIEW_PAGES;
   const page = game.mathPage || 0;
   const nav = () => {
     const close = () => { game.mathOpen = false; game.mathPage = 0; };

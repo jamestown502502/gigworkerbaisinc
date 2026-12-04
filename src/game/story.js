@@ -22,7 +22,7 @@ export const STORIES = {
       6: {
         text: 'Rosa calls. Her car failed inspection and the repair is $60. She hates asking.',
         choices: [
-          { text: 'Send her $60', apply: (s) => { s.cash -= 60; s.support += 8; return '-$60, +8 support'; }, flag: 'helpedRosa',
+          { text: 'Send her $60', disabled: (s) => s.cash < 60, apply: (s) => { s.cash -= 60; s.support += 8; return '-$60, +8 support'; }, flag: 'helpedRosa',
             after: 'Helping family is real, and so is rent. Decide what you can give before the call, not during it.' },
           { text: 'Tell her not this week', apply: (s) => { s.stress += 4; return '+4 stress'; }, flag: 'toldRosaNo',
             after: 'A clear no now is kinder than a yes you cannot keep.' },
@@ -72,7 +72,7 @@ export const STORIES = {
       13: {
         text: 'Your lower back has a new opinion every morning. A walk-in clinic down the block charges $40.',
         choices: [
-          { text: 'See the clinic ($40)', apply: (s) => { s.cash -= 40; s.health += 15; return '-$40, +15 balance'; }, flag: 'sawClinic',
+          { text: 'See the clinic ($40)', disabled: (s) => s.cash < 40, apply: (s) => { s.cash -= 40; s.health += 15; return '-$40, +15 balance'; }, flag: 'sawClinic',
             after: 'Small pains treated early stay small. The same pain ignored for a month becomes a month off.' },
           { text: 'Push through it', apply: (s) => { s.health -= 8; return '-8 balance'; }, flag: 'pushedThrough',
             after: 'Pushing through works until the day it does not, usually mid-lift.' },
@@ -244,6 +244,7 @@ export function storyBeatCard(state) {
     text: beat.text,
     choices: beat.choices.map((c, i) => ({
       text: c.text,
+      disabled: c.disabled,
       apply: (s) => { s.story = s.story || {}; s.story.choices = { ...(s.story.choices || {}), [s.day]: i }; s.story.flags = [...new Set([...(s.story.flags || []), c.flag])]; return c.apply(s); },
       after: c.after,
     })),

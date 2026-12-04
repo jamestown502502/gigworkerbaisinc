@@ -68,7 +68,7 @@ export function noteJobDone(state, gig, wentWell) {
 /** A Pro's specialist job for today, or null. At most one a day, on every third day per trade so
  *  it stays an event; it pays 60% over the ordinary job and comes with no scam risk (they asked
  *  for you by name). `make(template)` builds an ordinary listing for a template title. */
-export function specialistGig(state, templates, make) {
+export function specialistGig(state, templates, make, clientNames = []) {
   const pros = Object.keys(TRADES).filter((t) => masteryLevel(state, t) >= 2);
   if (!pros.length) return null;
   const tree = pros[state.day % pros.length];
@@ -76,6 +76,19 @@ export function specialistGig(state, templates, make) {
   const template = templates.find((t) => t.choiceTree === tree);
   if (!template) return null;
   const g = make(template);
+  // They asked for you by name, so it is never a client you let down (reviewer Q8, 2026-12-03:
+  // the ordinary listing's random client could be a wary one, greeting you with last time's grudge).
+  // The client who knows your work best asks; nobody yet, and it is a newcomer.
+  const book = state.clientLog || {};
+  const happy = (n) => book[n] && book[n].visits && book[n].lastGood;
+  if (g.client && book[g.client] && !happy(g.client)) {
+    const fans = Object.keys(book).filter(happy).sort((a, b) => (book[b].good || 0) - (book[a].good || 0));
+    const fresh = (clientNames || []).filter((n) => !book[n] || !book[n].visits);
+    if (g.standing === 'wary') g.payout = Math.round(g.payout / 0.9);   // no grudge discount either
+    g.client = fans[0] || fresh[0] || null;
+    g.isRepeat = !!fans[0];
+    g.standing = fans[0] ? ((book[fans[0]].good || 0) >= 2 ? 'regular' : 'known') : 'new';
+  }
   return { ...g, title: `Specialist: ${TRADES[tree].specialist}`, payout: Math.round(g.payout * 1.6), risk: 0, location: 'safe', clientReliability: 5, specialist: true, description: 'They asked for you by name.' };
 }
 

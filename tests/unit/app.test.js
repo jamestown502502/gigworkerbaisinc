@@ -90,8 +90,11 @@ describe('the streak and the priority drop', () => {
 
 describe('the weekly quest', () => {
   it('the bar rises every week', () => {
-    const jobs = [1, 2, 3, 4, 5].map((w) => questFor({ weekNumber: w }).jobs);
-    expect(jobs).toEqual([QUESTS[0].jobs, QUESTS[1].jobs, QUESTS[2].jobs, QUESTS[3].jobs, QUESTS[3].jobs]);
+    const jobs = [1, 2, 3, 4].map((w) => questFor({ weekNumber: w }).jobs);
+    expect(jobs).toEqual([QUESTS[0].jobs, QUESTS[1].jobs, QUESTS[2].jobs, QUESTS[3].jobs]);
+    // Week 5 is days 29-30: no quest there (reviewer Q7); free play keeps the top bar.
+    expect(questFor({ weekNumber: 5 })).toBe(null);
+    expect(questFor({ weekNumber: 5, freePlay: true }).jobs).toBe(QUESTS[3].jobs);
     expect(jobs[1]).toBeGreaterThan(jobs[0]);
   });
   it('pays once, on the job that reaches the count', () => {

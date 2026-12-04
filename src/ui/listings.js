@@ -3,7 +3,7 @@ import { UI, button, drawBackground, TYPE_COLORS } from './screens.js';
 import { drawText, roundRectPath, textWidth } from './text.js';
 import { gigEnergyCost, travelCost, weatherGigEnergyMod } from '../game/gigs.js';
 import { playError } from '../engine/audio.js';
-import { listingRate } from '../game/pay.js';
+import { listingRate, SHIFT_JOBS } from '../game/pay.js';
 import { masteryLevel, runsToNext, LEVEL_NAMES, TRADES } from '../game/mastery.js';
 import { APP_NAME, STREAK_LENGTH, STREAK_BONUS, questStatus, appOf } from '../game/app.js';
 import { InputManager } from '../engine/input.js';
@@ -50,8 +50,8 @@ export function renderListings(ctx, game) {
 
   // Sort is a view of the board, never a change to it (2026-11-10): the saved order stays the
   // order the day rolled.
-  const gigs = sortedListings(s.todayGigs, game.listSort);
-  const best = bestPerHour(s.todayGigs, (g) => game.canAffordGig(g).ok);
+  const gigs = sortedListings(s.todayGigs, game.listSort, s);
+  const best = bestPerHour(s.todayGigs, (g) => game.canAffordGig(g).ok, s);
   if (gigs.length === 0) {
     ctx.fillStyle = 'rgba(30, 22, 14, 0.92)';
     roundRectPath(ctx, 200, 220, 400, 120, 12); ctx.fill();
@@ -110,8 +110,8 @@ export function renderListings(ctx, game) {
   // The app's weekly quest, under the sort chips: all or nothing, and it says so.
   const quest = questStatus(s);
   drawText(ctx, `${APP_NAME.toUpperCase()} QUEST`, 726, 452, { size: 11, weight: 'bold', color: '#ffb27a', align: 'center' });
-  drawText(ctx, quest.paid ? `Done: +$${quest.bonus}` : `${quest.done} of ${quest.jobs} jobs`, 726, 470, { size: 13, weight: 'bold', color: quest.paid ? '#2ecc71' : '#f0f0f0', align: 'center' });
-  drawText(ctx, quest.paid ? 'paid this week' : `$${quest.bonus} or nothing`, 726, 487, { size: 11, color: '#c9a876', align: 'center' });
+  drawText(ctx, quest.none ? 'None this week' : quest.paid ? `Done: +$${quest.bonus}` : `${quest.done} of ${quest.jobs} jobs`, 726, 470, { size: 13, weight: 'bold', color: quest.paid ? '#2ecc71' : '#f0f0f0', align: 'center' });
+  drawText(ctx, quest.none ? 'the month ends first' : quest.paid ? 'paid this week' : `$${quest.bonus} or nothing`, 726, 487, { size: 11, color: '#c9a876', align: 'center' });
 
   // footer actions
   const sel = game.selectedGig;
@@ -146,18 +146,19 @@ export function renderListings(ctx, game) {
 export const SORTS = [['board', 'As posted'], ['rate', 'Best $/hour'], ['pay', 'Most pay'], ['short', 'Shortest']];
 
 /** The board in the order the player asked for. Ties keep the posted order. */
-export function sortedListings(gigs, sort = 'board') {
-  const by = { rate: (g) => -listingRate(g), pay: (g) => -g.payout, short: (g) => g.hours }[sort];
+export function sortedListings(gigs, sort = 'board', state = null) {
+  const by = { rate: (g) => -listingRate(g, state), pay: (g) => -g.payout, short: (g) => g.hours }[sort];
   if (!by) return gigs;
   return gigs.map((g, i) => [g, i]).sort((a, b) => by(a[0]) - by(b[0]) || a[1] - b[1]).map((p) => p[0]);
 }
 
 /** The job that pays the most per hour among those the player can take right now, or null when
- *  fewer than two can be taken (a badge on the only choice says nothing). */
-export function bestPerHour(gigs, canTake) {
-  const open = gigs.filter(canTake);
+ *  fewer than two can be taken (a badge on the only choice says nothing). Shift jobs (RUSH!,
+ *  MARKET!) are left out: what they pay is decided in the shift, so a rate would be a guess. */
+export function bestPerHour(gigs, canTake, state = null) {
+  const open = gigs.filter((g) => canTake(g) && !SHIFT_JOBS.includes(g.choiceTree));
   if (open.length < 2) return null;
-  return open.reduce((a, g) => (listingRate(g) > listingRate(a) ? g : a));
+  return open.reduce((a, g) => (listingRate(g, state) > listingRate(a, state) ? g : a));
 }
 
 function drawGigCard(ctx, x, y, w, h, gig, game, s, isBest = false) {
@@ -203,7 +204,8 @@ function drawGigCard(ctx, x, y, w, h, gig, game, s, isBest = false) {
   }
 
   // Per hour if it pays as listed (game/pay.js): an estimate, so it says so in the screen reader label.
-  let details = `💰 $${gig.payout} (~$${listingRate(gig)}/h)   ⏱ ${gig.hours}h   ${LOC_ICON[gig.location]} ${gig.location}`;
+  const shift = SHIFT_JOBS.includes(gig.choiceTree);
+  let details = `💰 $${gig.payout}${shift ? ' base + shift' : ` (~$${listingRate(gig, s)}/h)`}   ⏱ ${gig.hours}h   ${LOC_ICON[gig.location]} ${gig.location}`;
   if (gig.remote) details += '   ✦ REMOTE';
   if (s.canSeeReliability) details += `   ${'★'.repeat(gig.clientReliability)}`;
   drawText(ctx, details, x + 20, y + 46, { size: 13, color: '#b8c4d0', font: 'monospace' });
@@ -249,6 +251,6 @@ function drawGigCard(ctx, x, y, w, h, gig, game, s, isBest = false) {
     drawText(ctx, noTime ? 'NO TIME' : 'TOO TIRED', x + w - 51, y + 62, { size: 11, weight: 'bold', color: '#ff6b5e', align: 'center' });
     UI.register(x, y, w, h, () => { playError(); game.cardFlash = { gig, at: Date.now() }; game.message = noTime ? `Needs ${gig.hours}h, you have ${s.hoursLeft}h left.` : `Needs ${cost} energy, you have ${Math.round(s.energy)}.`; }, `${gig.title}, $${gig.payout}, ${gig.hours} hours, ${noTime ? 'no time left today' : 'too tired'}`);
   } else {
-    UI.register(x, y, w, h, () => { game.selectedGig = gig; game.message = gig.appPick ? `${APP_NAME} picked this for you: ${STREAK_LENGTH} picks in a row pays $${STREAK_BONUS}. It is always the longest job.` : gig.surge ? `Surge: was $${gig.basePayout}. Check the pay per hour, not the badge.` : ''; }, `${selected ? 'Selected: ' : ''}${gig.appPick ? 'App pick, ' : ''}${gig.surge ? 'surge pay, ' : ''}${gig.title}, $${gig.payout}, ${gig.hours} hours, about $${listingRate(gig)} an hour if paid in full, ${cost} energy, ${gig.risk}% scam risk${gig.client ? `, client ${gig.client}` : ''}`);
+    UI.register(x, y, w, h, () => { game.selectedGig = gig; game.message = gig.appPick ? `${APP_NAME} picked this for you: ${STREAK_LENGTH} picks in a row pays $${STREAK_BONUS}. It is always the longest job.` : gig.surge ? `Surge: was $${gig.basePayout}. Check the pay per hour, not the badge.` : ''; }, `${selected ? 'Selected: ' : ''}${gig.appPick ? 'App pick, ' : ''}${gig.surge ? 'surge pay, ' : ''}${gig.title}, $${gig.payout}, ${gig.hours} hours, ${SHIFT_JOBS.includes(gig.choiceTree) ? 'base pay, plus what the shift earns' : `about $${listingRate(gig, s)} an hour if paid in full`}, ${cost} energy, ${gig.risk}% scam risk${gig.client ? `, client ${gig.client}` : ''}`);
   }
 }
