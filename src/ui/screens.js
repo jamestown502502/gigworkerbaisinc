@@ -462,7 +462,7 @@ export function apartmentScreen(ctx, game) {
       onClick: () => game.goBrowse(),
       onDisabled: () => {
         playError();
-        game.message = s.phoneCut ? `Phone's cut off — pay the $${s.unpaidPhone} bill to see listings.` : 'Your phone is dead. No listings today.';
+        game.message = s.phoneCut ? game.phoneCutMessage() : 'Your phone is dead. No listings today.';
       },
     });
     button(ctx, 295, 526, 210, 52, 'Shop', { color: '#2c3e50', onClick: () => { game.shopOpen = true; } });

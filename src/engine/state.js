@@ -81,6 +81,12 @@ export class GameState {
     this.contracts = [];         // standing contracts: { client, title, payout, every, nextDay }
     this.background = 'fresh';   // starting background (game/depth.js BACKGROUNDS)
     this.activeGig = null;       // the gig in progress, cleared when its receipt prints
+    // What was on screen but not finished, so closing the game cannot undo it (2026-12-04).
+    this.billNight = null;       // bills screen open: what is ticked and part-paid
+    this.wrapUpPending = false;  // bills closed, weekly wrap-up not yet dismissed
+    this.owedCards = null;       // morning cards not yet dealt with: { day, events: [keys] }
+    this.eventSeen = {};         // random event id -> day it last happened (cooldown)
+    this.restDayNum = 0;         // day number of a forced sick day
     this.story = {};             // your story this run: choices, flags, the advance (game/story.js)
     this.pinnedTakeaway = '';    // the lesson the player chose at the month's debrief; kept across runs
     this.lessonsKnown = [];      // every takeaway ever shown, across runs: seen ones show compact
