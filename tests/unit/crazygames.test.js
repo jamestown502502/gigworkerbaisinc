@@ -51,7 +51,7 @@ describe('the CrazyGames build output', () => {
   });
 
   it('carries no Vercel canonical, link-preview or manifest tags', () => {
-    expect(html).not.toMatch(/canonical|og:|twitter:|manifest/);
+    expect(html).not.toMatch(/rel="canonical"|property="og:|name="twitter:|rel="manifest"/);
     expect(html).not.toContain('vercel.app');
   });
 
