@@ -189,7 +189,8 @@ async function boot() {
  *  dev server is busy hot-replacing. Hands the worker every file this first load fetched, so the
  *  game works offline from the first launch, not the second. */
 function registerServiceWorker() {
-  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+  // Not on CrazyGames: the game is served from their host, and a worker there is not ours to keep.
+  if (!import.meta.env.PROD || import.meta.env.VITE_TARGET === 'crazygames' || !('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then((reg) => {
     const urls = [location.href, ...performance.getEntriesByType('resource').map((e) => e.name)];
     reg.active?.postMessage({ type: 'cache-urls', urls });

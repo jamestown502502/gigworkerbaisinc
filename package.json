@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:cg": "vite build --mode crazygames",
+    "zip:cg": "npm run build:cg && python scripts/zip-cg.py dist-cg crazygames-upload side-hustle-city",
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",

@@ -9,7 +9,8 @@ const MOVE_KEYS = {
   KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0],
 };
 const PRESS_KEYS = new Set(['Enter', 'NumpadEnter', 'Space']);
-const BACK_KEYS = new Set(['Escape', 'Backspace']);
+// On CrazyGames, Escape belongs to the site (it leaves their fullscreen), so only Backspace is Back.
+const BACK_KEYS = new Set(import.meta.env.VITE_TARGET === 'crazygames' ? ['Backspace'] : ['Escape', 'Backspace']);
 
 const STICK = 0.5;            // left-stick deflection that counts as a direction
 const REPEAT_FIRST = 0.35;    // seconds a held direction waits before repeating

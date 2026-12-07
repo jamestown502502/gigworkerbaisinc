@@ -1308,7 +1308,8 @@ export function settingsModal(ctx, game) {
 
   button(ctx, 196, y, 128, 40, 'Replay tutorial', { color: '#2c5a6e', fontSize: 13, onClick: () => game.replayTutorial() });
   // Full screen hides the browser's bars, the biggest game a phone can show (QA round 4 #5).
-  if (fullscreenAvailable()) button(ctx, 336, y, 128, 40, isFullscreen() ? 'Exit full screen' : 'Full screen', { color: '#2c5a6e', fontSize: 13, onClick: () => toggleFullscreen() });
+  // CrazyGames supplies its own fullscreen and does not allow an in-game one.
+  if (import.meta.env.VITE_TARGET !== 'crazygames' && fullscreenAvailable()) button(ctx, 336, y, 128, 40, isFullscreen() ? 'Exit full screen' : 'Full screen', { color: '#2c5a6e', fontSize: 13, onClick: () => toggleFullscreen() });
   if (game.confirmReset) {
     button(ctx, 476, y, 128, 40, 'Start over? YES', { color: '#7a3020', fontSize: 13, onClick: () => { game.newGame(); game.settingsOpen = false; game.confirmReset = false; } });
   } else {

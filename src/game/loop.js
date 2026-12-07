@@ -11,7 +11,7 @@ import { clientGreeting, rememberClient } from './clients.js';
 import { createEIGame, createEveningGame, QTE_READY_DURATION, AREA } from './qte.js';
 import { Keys, nearest, firstTarget, pickInDirection, center } from '../engine/keys.js';
 
-const KEY_HINT = 'Keyboard: arrows move, Enter or Space taps (hold to hold), Esc goes back.';
+const KEY_HINT = `Keyboard: arrows move, Enter or Space taps (hold to hold), ${import.meta.env.VITE_TARGET === 'crazygames' ? 'Backspace' : 'Esc'} goes back.`;
 import { createQTE } from './microgames.js';
 import { MIN_STOCK } from './longform.js';
 import { EVENTS, rollDailyEvents, generateMorningFlavor } from './events.js';
