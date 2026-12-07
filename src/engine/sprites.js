@@ -18,7 +18,7 @@ export async function loadAssets(onProgress) {
     img.onload = () => { imageCache[key] = img; finish(); };
     img.onerror = () => { console.warn(`Failed: ${path}`); finish(); };
     setTimeout(() => { if (!settled) console.warn(`Timed out: ${path}`); finish(); }, LOAD_TIMEOUT_MS);
-    img.src = '/' + path;
+    img.src = import.meta.env.BASE_URL + path; // '/' on Vercel, './' in the CrazyGames build
   });
   // The heading font (ui/text.js DISPLAY_FONT) loads with the art, so the first frame is already
   // in it. Never blocks the game: a missing or slow font falls back to the system face.

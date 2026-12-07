@@ -7,3 +7,5 @@ test-results/
 playwright-report/
 tests/**/*-win32.png
 tests/**/*-darwin.png
+dist-cg/
+crazygames-upload/

@@ -15,10 +15,10 @@ let bgmNode = null;
 // Each state is its own <audio> element -> MediaElementSource -> its own gain -> the music bus,
 // so a change of state crossfades (no hard cut) and mute/backgrounding still act on one bus.
 export const MUSIC_TRACKS = {
-  morning: '/audio/apartment-bgm.mp3',
-  work: '/audio/work-bgm.mp3',
-  evening: '/audio/evening-bgm.mp3',
-  summary: '/audio/summary-bgm.mp3',
+  morning: `${import.meta.env.BASE_URL}audio/apartment-bgm.mp3`,
+  work: `${import.meta.env.BASE_URL}audio/work-bgm.mp3`,
+  evening: `${import.meta.env.BASE_URL}audio/evening-bgm.mp3`,
+  summary: `${import.meta.env.BASE_URL}audio/summary-bgm.mp3`,
 };
 const CROSSFADE = 1.4;
 const players = {};      // state -> { el, node, gain }
