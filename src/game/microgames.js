@@ -34,6 +34,7 @@ import { spawnBurst } from '../ui/fx.js';
 import { easeOutBack, easeOutBounce } from '../ui/juice.js';
 import { haptic } from '../engine/audio.js';
 import { SafetyCheck, BoundariesGame, CompareMattresses, WEIRD_LESSONS } from './weirdgames.js';
+import { drawPerson, drawDog, dogCollar, dogMood, drawProp, drawLeaf, liftPose, reactMood, shotProp, NPC, DOG_COATS } from '../ui/pixelkit.js';
 
 function shuffle(arr, rand = Math.random) {
   const a = [...arr];
@@ -91,6 +92,8 @@ export function variantFor(state, name, rand = Math.random) {
 
 // ---------------------------------------------------------------- LIFT! (Help Move Furniture)
 const LIFT_LEAD = 0.45;
+/** Each lift item's box, sized to its shape (the fridge stands tall, the mattress lies flat). */
+const LIFT_BOX = { Couch: [210, 84], Fridge: [100, 140], Dresser: [150, 110], Mattress: [220, 60] };
 /** Seconds the finger must be held during the count for the lift to count as knees-bent. */
 export const SQUAT_MIN = 0.35;
 // Knees first (2026-10-02): press and hold during the count to bend your knees, let go on THREE to
@@ -103,6 +106,7 @@ export class LiftOnThree {
     this.squat = 0; this.clean = [];
     this.d = difficultyFactor(state);
     this.items = shuffle(['Couch', 'Fridge', 'Dresser', 'Mattress']);
+    this.look = state.character;
     this.beat = 0.62;
     this.window = 0.24 / this.d;          // seconds either side of "three"
     this.idx = 0; this.t = 0; this.rest = 0;
@@ -163,26 +167,22 @@ export class LiftOnThree {
     const bending = !this.tapped && this.squat > 0;
     const stretch = lifted > 0 && lifted < 1 ? Math.sin(lifted * Math.PI) * 0.12 : 0;
     const sqX = bending ? 1.05 : 1 - stretch * 0.5, sqY = bending ? 0.93 : 1 + stretch;
-    // the item
-    const w = 180, h = 90, ix = cx - w / 2 + sh.x, iy = floor - h - lifted * 60 + sh.y;
-    ctx.save(); ctx.translate(ix + w / 2, iy + h / 2); ctx.rotate(tilt); ctx.scale(sqX, sqY);
-    ctx.fillStyle = '#6b4a2e'; roundRectPath(ctx, -w / 2, -h / 2, w, h, 8); ctx.fill();
-    ctx.strokeStyle = '#2a1a0e'; ctx.lineWidth = 3; roundRectPath(ctx, -w / 2, -h / 2, w, h, 8); ctx.stroke();
+    // the item, as a pixel sprite of the real thing; a missed lift wobbles as it drops back
+    const item = this.items[Math.min(this.idx, this.items.length - 1)];
+    const [w, h] = LIFT_BOX[item] ?? [180, 90], ix = cx - w / 2 + sh.x, iy = floor - h - lifted * 60 + sh.y;
+    const wobble = this.tapped && !ok ? Math.sin(this.t * 32) * 0.05 * Math.max(0, this.rest) : 0;
+    ctx.save(); ctx.translate(ix + w / 2, iy + h / 2); ctx.rotate(tilt + wobble); ctx.scale(sqX, sqY);
+    drawProp(ctx, item, -w / 2, -h / 2, w, h, { t: this.t });
     ctx.restore();
-    drawText(ctx, this.items[Math.min(this.idx, this.items.length - 1)], cx + sh.x, iy + h / 2 + 6, { size: 18, weight: 'bold', color: '#ffffff', align: 'center', outline: true });
-    // you and your partner, holding the ends
-    for (const side of [-1, 1]) {
-      // you crouch while your knees are bent (holding), your partner on every count
-      const crouch = side < 0 ? (!this.tapped && this.squat > 0 ? 22 : 0) : (!this.tapped && this.count() >= 0 ? 14 : 0);
-      const px = cx + side * (w / 2 + 34), top = floor - 110 - lifted * 20 + crouch;
-      ctx.fillStyle = side < 0 ? '#3498db' : '#e67e22';
-      ctx.beginPath(); ctx.arc(px, top, 16, 0, Math.PI * 2); ctx.fill();
-      ctx.fillRect(px - 12, top + 18, 24, 50);
-      ctx.fillRect(px - 12, top + 68, 9, floor - top - 68); ctx.fillRect(px + 3, top + 68, 9, floor - top - 68);
-    }
+    drawText(ctx, item, cx + sh.x, iy + h / 2 + 6, { size: 18, weight: 'bold', color: '#ffffff', align: 'center', outline: true });
+    // you and your partner at the ends: you crouch while you hold, your partner on every count
+    const youPose = liftPose({ tapped: this.tapped, ok, clean: this.clean[this.clean.length - 1], holding: !this.tapped && this.squat > 0 });
+    const partnerPose = this.tapped ? (ok ? 'lift' : 'slump') : this.count() >= 0 ? 'crouch' : 'stand';
+    drawPerson(ctx, cx - (w / 2 + 34), floor, 120, this.look, { pose: youPose, t: this.t });
+    drawPerson(ctx, cx + (w / 2 + 34), floor, 120, NPC.partner, { pose: partnerPose, t: this.t + 1.7, flip: true });
     if (this.backLift) {
       // strain: a jagged red line down your back
-      const bx = cx - (w / 2 + 34) - 18, by = floor - 100;
+      const bx = cx - (w / 2 + 34) - 22, by = floor - 100;
       ctx.strokeStyle = '#ff4d3d'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(bx, by);
       for (let k = 1; k <= 5; k++) ctx.lineTo(bx + (k % 2 ? -7 : 7), by + k * 12);
       ctx.stroke();
@@ -202,9 +202,11 @@ export class LiftOnThree {
 // ---------------------------------------------------------------- UNTANGLE! (Dog Walking)
 const DOG_COLORS = ['#e74c3c', '#3498db', '#f1c40f', '#2ecc71'];
 const DOG_NAMES = ['Biscuit', 'Juniper', 'Moose', 'Pepper'];
+const DOG_SIZE = 68;
 export class UntangleLeash {
   constructor(state) {
     this.name = 'UNTANGLE!';
+    this.look = state.character;
     this.hint = 'Tap the dog whose leash is on top of the pile.';
     this.d = difficultyFactor(state);
     const n = 4;
@@ -257,26 +259,26 @@ export class UntangleLeash {
     timerBar(ctx, this.timeLeft / this.timeMax);
     // tangled leashes, bottom of the pile first
     for (const idx of this.stack) {
-      const dog = this.dogs[idx], p = this.dogPos(dog);
+      const dog = this.dogs[idx], p = this.dogPos(dog), end = dogCollar(p.x, p.y, DOG_SIZE, p.x < this.anchor.x);
       for (const [w, c] of [[11, '#1d150d'], [7, DOG_COLORS[idx]]]) {
         ctx.strokeStyle = c; ctx.lineWidth = w; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(this.anchor.x, this.anchor.y); ctx.quadraticCurveTo(dog.cx, dog.cy, p.x, p.y + 20); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(this.anchor.x, this.anchor.y); ctx.quadraticCurveTo(dog.cx, dog.cy, end.x, end.y); ctx.stroke();
       }
     }
     for (const dog of this.dogs) {
-      const p = this.dogPos(dog);
+      const p = this.dogPos(dog), flip = p.x < this.anchor.x, end = dogCollar(p.x, p.y, DOG_SIZE, flip);
       if (dog.free) {
         ctx.strokeStyle = 'rgba(240,240,240,0.35)'; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(this.anchor.x, this.anchor.y); ctx.lineTo(p.x, p.y + 20); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(this.anchor.x, this.anchor.y); ctx.lineTo(end.x, end.y); ctx.stroke();
       }
-      ctx.fillStyle = DOG_COLORS[dog.i];
-      ctx.beginPath(); ctx.arc(p.x, p.y, 24, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(p.x - 18, p.y - 16, 9, 0, Math.PI * 2); ctx.arc(p.x + 18, p.y - 16, 9, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#1d150d';
-      ctx.beginPath(); ctx.arc(p.x - 8, p.y - 4, 3, 0, Math.PI * 2); ctx.arc(p.x + 8, p.y - 4, 3, 0, Math.PI * 2); ctx.fill();
+      drawDog(ctx, p.x, p.y, DOG_SIZE, DOG_COATS[dog.i], DOG_COLORS[dog.i], { mood: dogMood(dog, dog.i === this.top(), this.t), t: this.t + dog.i, flip });
       drawText(ctx, dog.free ? `${DOG_NAMES[dog.i]} ✓` : DOG_NAMES[dog.i], p.x, p.y + 46, { size: 13, weight: 'bold', color: dog.free ? '#2ecc71' : '#ffffff', align: 'center', outline: true });
     }
-    ctx.fillStyle = '#f5deb3'; ctx.beginPath(); ctx.arc(this.anchor.x, this.anchor.y, 12, 0, Math.PI * 2); ctx.fill();
+    // you, in front of the leashes with your hands on the knot; worried after a wrong tug,
+    // cheering when all four are free
+    const walkerMood = this.flash > 0 ? 'stressed' : this.done && this.result?.success ? 'happy' : 'ok';
+    drawPerson(ctx, this.anchor.x, this.anchor.y + 32, 72, this.look, { mood: walkerMood, t: this.t });
+    ctx.fillStyle = this.look?.skin || '#f5deb3'; ctx.beginPath(); ctx.arc(this.anchor.x, this.anchor.y, 5, 0, Math.PI * 2); ctx.fill();   // your hands, on the leashes
     if (this.flash > 0) drawText(ctx, this.flashText || 'That one was underneath.', AREA.x + AREA.w / 2, AREA.y + 300, { size: 16, weight: 'bold', color: '#ff8a7e', align: 'center', outline: true, maxWidth: AREA.w - 30 });
   }
 }
@@ -301,7 +303,7 @@ export class PackTheCar {
     this.d = difficultyFactor(state);
     this.queue = shuffle(PIECES.map((p, i) => ({ w: p[0], h: p[1], label: p[2], color: PIECE_COLORS[i] })));
     this.grid = Array.from({ length: GRID.rows }, () => Array(GRID.cols).fill(null));
-    this.packed = 0; this.skipped = 0; this.heavyHigh = 0; this.warn = null;
+    this.packed = 0; this.skipped = 0; this.heavyHigh = 0; this.warn = null; this.placed = [];
     this.dropAt = Array.from({ length: GRID.rows }, () => Array(GRID.cols).fill(-9));
     this.timeMax = 24 / this.d; this.timeLeft = this.timeMax; this.t = 0;
     this.flash = 0; this.done = false; this.result = null;
@@ -324,6 +326,7 @@ export class PackTheCar {
     const p = this.current();
     if (!p || !this.fits(p, col, row)) { this.flash = 1; playError(); return false; }
     for (let r = row; r < row + p.h; r++) for (let c = col; c < col + p.w; c++) { this.grid[r][c] = p.color; this.dropAt[r][c] = this.t; }
+    this.placed.push({ label: p.label, col, row, w: p.w, h: p.h });
     if (HEAVY.has(p.label)) {
       spawnBurst(GRID.x + (col + p.w / 2) * GRID.cell, GRID.y + (row + p.h) * GRID.cell, { color: '#bfa98a', count: 10, speed: 70 });
       haptic(18);
@@ -375,6 +378,12 @@ export class PackTheCar {
       ctx.fillRect(x + 2, y + 2, GRID.cell - 4, GRID.cell - 4);
       ctx.strokeStyle = '#8b5a2b'; ctx.lineWidth = 1; ctx.strokeRect(x + 2, y + 2, GRID.cell - 4, GRID.cell - 4);
     }
+    // what is in the trunk, drawn as the things themselves, falling in with their cells
+    for (const q of this.placed) {
+      const drop = this.t - this.dropAt[q.row][q.col];
+      const fall = drop >= 0 && drop < 0.3 ? (1 - easeOutBounce(drop / 0.3)) * 36 : 0;
+      drawProp(ctx, q.label, GRID.x + q.col * GRID.cell + s.x + 8, GRID.y + q.row * GRID.cell + s.y - fall + 8, q.w * GRID.cell - 16, q.h * GRID.cell - 16, { t: this.t });
+    }
     const p = this.current();
     ctx.fillStyle = 'rgba(20,14,8,0.85)'; roundRectPath(ctx, this.preview.x, this.preview.y, this.preview.w, this.preview.h, 10); ctx.fill();
     ctx.strokeStyle = '#c9a876'; ctx.lineWidth = 2; roundRectPath(ctx, this.preview.x, this.preview.y, this.preview.w, this.preview.h, 10); ctx.stroke();
@@ -382,7 +391,8 @@ export class PackTheCar {
     if (p) {
       const u = 36, pw = p.w * u, ph = p.h * u;
       const px = this.preview.x + (this.preview.w - pw) / 2, py = this.preview.y + (this.preview.h - ph) / 2 - 8;
-      ctx.fillStyle = p.color; ctx.fillRect(px, py, pw, ph);
+      ctx.fillStyle = p.color; ctx.globalAlpha = 0.35; ctx.fillRect(px, py, pw, ph); ctx.globalAlpha = 1;
+      drawProp(ctx, p.label, px + 4, py + 4, pw - 8, ph - 8, { t: this.t });
       ctx.strokeStyle = '#1d150d'; ctx.lineWidth = 2; ctx.strokeRect(px, py, pw, ph);
       drawText(ctx, HEAVY.has(p.label) ? `${p.label} (heavy)` : this.variant && FRAGILE.has(p.label) ? `${p.label} (fragile)` : p.label, this.preview.x + this.preview.w / 2, this.preview.y + this.preview.h - 14, { size: 14, weight: 'bold', color: HEAVY.has(p.label) ? '#ffd27a' : this.variant && FRAGILE.has(p.label) ? '#9fd8ff' : '#ffffff', align: 'center' });
     }
@@ -399,6 +409,7 @@ const LEAF_COLORS = ['#d35400', '#e67e22', '#c0392b', '#f39c12'];
 export class RakeThePile {
   constructor(state, opts = {}) {
     this.name = 'RAKE!';
+    this.look = state.character;
     this.variant = opts.variant ?? variantFor(state, 'RAKE!');
     this.introKey = this.variant ? 'RAKE!:shift' : 'RAKE!';
     this.shifted = false; this.shiftT = -9;
@@ -533,9 +544,16 @@ export class RakeThePile {
       const sway = l.inPile ? 0 : Math.sin(this.t * 2.3 + idx) * 2.5;
       const spin = l.inPile ? 0 : Math.sin(this.t * 4 + idx * 1.7) * 0.35;
       ctx.save(); ctx.translate(l.x + sway + (l.inPile ? 0 : s.x * 0.5), l.y + (l.inPile ? 0 : s.y * 0.5)); ctx.rotate(l.a + spin);
-      ctx.fillStyle = l.color; ctx.beginPath(); ctx.ellipse(0, 0, 10, 5, 0, 0, Math.PI * 2); ctx.fill();
+      drawLeaf(ctx, 10, l.color);
       ctx.restore();
     });
+    // you, raking from the top corner, clear of both pile spots: the rake sweeps, and a gust shows on your face
+    const rx = AREA.x + 44, ry = AREA.y + 210, sweep = Math.sin(this.t * 5) * 10;
+    drawPerson(ctx, rx, ry, 76, this.look, { mood: this.gust > 0 && this.pile ? (this.downwind ? 'happy' : 'stressed') : 'ok', t: this.t });
+    ctx.strokeStyle = '#8a5a33'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(rx + 14, ry - 40); ctx.lineTo(rx + 40 + sweep, ry - 4); ctx.stroke();
+    ctx.fillStyle = '#7f8c8d'; ctx.fillRect(Math.round(rx + 32 + sweep), ry - 6, 18, 3);
+    for (let k = 0; k < 4; k++) ctx.fillRect(Math.round(rx + 33 + sweep + k * 5), ry - 3, 2, 4);
     if (this.gust > 0) drawText(ctx, this.downwind ? 'A gust! It blows leaves into your pile.' : 'A gust! It blows leaves away from your pile.', AREA.x + AREA.w / 2, AREA.y + 110, { size: 15, weight: 'bold', color: '#d6eaf8', align: 'center', outline: true });
     drawText(ctx, `${this.inPileCount()} of ${this.leaves.length} in the pile`, AREA.x + AREA.w / 2, AREA.y + AREA.h - 18, { size: 15, color: '#f0f0f0', align: 'center', outline: true });
   }
@@ -609,6 +627,8 @@ export class ProofreadFlyer {
       drawText(ctx, w.shown, x + s.x, y + s.y, { size, color: w.found ? '#145a32' : '#1d150d', shadow: false });
       x += ww + space;
     }
+    const lastCatch = Math.max(-9, ...this.words.filter((x) => x.found).map((x) => x.foundAt ?? -9));
+    drawPerson(ctx, AREA.x + 24, AREA.y + AREA.h - 4, 70, NPC.client, { mood: this.flash > 0 ? 'stressed' : reactMood(this.t - lastCatch < 0.8 ? true : null), t: this.t });
     drawText(ctx, `${this.words.filter((x) => x.typo && x.found).length} of 3 typos caught`, AREA.x + AREA.w / 2, AREA.y + AREA.h - 18, { size: 15, color: '#f0f0f0', align: 'center' });
     if (this.flash > 0) drawText(ctx, 'That one was right.', AREA.x + AREA.w / 2, card.y + card.h + 2, { size: 15, weight: 'bold', color: '#ff6b5e', align: 'center', outline: true });
   }
@@ -688,6 +708,7 @@ export class SortReturns {
     drawText(ctx, `Receipt: ${item.receipt ? 'yes' : 'no'}`, card.x + card.w / 2, card.y + 84, { size: 18, color: item.receipt ? '#2ecc71' : '#ff8a7e', align: 'center' });
     drawText(ctx, `Tags on: ${item.tags ? 'yes' : 'no'}`, card.x + card.w / 2, card.y + 114, { size: 18, color: item.tags ? '#2ecc71' : '#ff8a7e', align: 'center' });
     if (item.finalSale) drawText(ctx, 'FINAL SALE', card.x + card.w / 2, card.y + 140, { size: 13, weight: 'bold', color: '#ffd27a', align: 'center' });
+    drawPerson(ctx, AREA.x + 75, card.y + card.h, 110, NPC.shopper, { mood: reactMood(this.feedback ? this.feedback.right : null), t: this.t });
     if (this.feedback) drawText(ctx, this.feedback.text, AREA.x + AREA.w / 2, card.y + card.h + 26, { size: 17, weight: 'bold', color: this.feedback.right ? '#2ecc71' : '#ff8a7e', align: 'center', outline: true });
     const s = shakeOffset(this.still ? 1 : this.d, this.t);
     for (const b of this.bins) {
@@ -716,6 +737,7 @@ export const RECIPES = [
 export class AssembleSteps {
   constructor(state, recipe) {
     this.name = 'ASSEMBLE!';
+    this.look = state.character;
     this.hint = 'Tap the build steps in the order you would actually do them.';
     this.d = difficultyFactor(state);
     this.recipe = recipe ?? RECIPES[Math.floor(Math.random() * RECIPES.length)];
@@ -766,6 +788,8 @@ export class AssembleSteps {
       if (c.done) drawText(ctx, `${c.i + 1}`, b.x + 16, b.y + 24, { size: 16, weight: 'bold', color: '#ffd27a', align: 'center' });
       drawWrapped(ctx, c.text, b.x + b.w / 2 + (c.done ? 8 : 0), b.y + 34, b.w - 36, 19, { size: 15, weight: 'bold', color: '#ffffff', align: 'center', shadow: false });
     }
+    drawPerson(ctx, AREA.x + 30, AREA.y + AREA.h - 4, 66, this.look, { pose: this.done && this.result?.success ? 'cheer' : 'stand', mood: this.flash > 0 ? 'stressed' : 'ok', t: this.t });
+    drawProp(ctx, 'Toolbox', AREA.x + 54, AREA.y + AREA.h - 34, 34, 30);
     if (this.flash > 0) drawText(ctx, this.flashText, AREA.x + AREA.w / 2, AREA.y + 312, { size: 15, weight: 'bold', color: '#ff8a7e', align: 'center', outline: true, maxWidth: AREA.w - 40 });
     else if (this.done && this.result.success) drawText(ctx, this.recipe.why, AREA.x + AREA.w / 2, AREA.y + 312, { size: 14, color: '#9fe0b5', align: 'center', maxWidth: AREA.w - 40 });
     drawText(ctx, `Step ${Math.min(this.next + 1, this.cards.length)} of ${this.cards.length}`, AREA.x + AREA.w / 2, AREA.y + AREA.h - 18, { size: 15, color: '#f0f0f0', align: 'center' });
@@ -874,6 +898,7 @@ export class PercentTutor {
       drawText(ctx, this.reveal.right ? 'Right.' : this.reveal.picked ? `Not ${this.reveal.picked}. It is ${p.answer}.` : `Time. It is ${p.answer}.`, AREA.x + AREA.w / 2, AREA.y + 272, { size: 17, weight: 'bold', color: this.reveal.right ? '#2ecc71' : '#ff8a7e', align: 'center' });
       drawWrapped(ctx, p.why, AREA.x + AREA.w / 2, AREA.y + 302, AREA.w - 80, 20, { size: 15, color: '#f5deb3', align: 'center' });
     }
+    drawPerson(ctx, AREA.x + 22, AREA.y + AREA.h - 4, 64, NPC.student, { mood: reactMood(this.reveal ? this.reveal.right : null), t: this.t });
     drawText(ctx, `Problem ${Math.min(this.idx + 1, this.problems.length)} of ${this.problems.length}`, AREA.x + AREA.w / 2, AREA.y + AREA.h - 18, { size: 15, color: '#f0f0f0', align: 'center' });
   }
 }
@@ -977,6 +1002,11 @@ export class FrameShot {
       ctx.fillStyle = chosen ? (this.reveal.verdict === 'good' ? '#2ecc71' : '#e67e22') : 'rgba(255, 210, 122, 0.55)';
       ctx.beginPath(); ctx.arc(p.x + s.x, p.y + s.y, chosen ? 18 : 11, 0, Math.PI * 2); ctx.fill();
     }
+    const prop = shotProp(shot), flipProp = shot.facing === 'left';
+    if (this.reveal && this.reveal.spotId) {
+      const sp = FRAME_SPOTS.find((x) => x.id === this.reveal.spotId), p = this.spotPos(sp);
+      drawProp(ctx, prop, p.x + s.x - 34, p.y + s.y - 34, 68, 68, { t: this.t, flip: flipProp });
+    } else drawProp(ctx, prop, AREA.x + 14, VF.y + 86, 72, 72, { t: this.t, flip: flipProp });
     if (this.reveal && this.reveal.t > 2.0 && this.reveal.verdict !== 'time') {
       // the shutter: a quick white flash over the viewfinder as the shot is taken
       ctx.fillStyle = `rgba(255, 255, 255, ${((this.reveal.t - 2.0) / 0.2 * 0.55).toFixed(3)})`;

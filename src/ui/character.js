@@ -75,7 +75,7 @@ export function randomLook(character, rand = Math.random, { keepPronouns = false
 // `opts.t` (seconds) drives the blink; `opts.walk` (seconds) swings the legs and arms;
 // `opts.mood` is 'ok', 'tired' or 'stressed'.
 export function drawCharacter(ctx, x, y, w, h, character = DEFAULT_CHARACTER, opts = {}) {
-  const { t = 0, walk = null, mood = 'ok' } = opts;
+  const { t = 0, walk = null, mood = 'ok', armsUp = false } = opts;
   const step = walk === null ? 0 : Math.sin(walk * 10);   // -1..1, one stride every 0.6 s
   const c = { ...DEFAULT_CHARACTER, ...character };
   const u = w / 8, v = h / 16;
@@ -137,11 +137,18 @@ export function drawCharacter(ctx, x, y, w, h, character = DEFAULT_CHARACTER, op
   px(3.4, 5.6, 1.2, 0.5, c.skin);                                 // open collar
   // arms (sleeves + hands) sit outside the shoulders, and swing on a walk
   const swing = step * 0.5;
-  px(1 - shoulder, 5.8 + swing, 1, 2.5, c.shirt);
-  px(6 + shoulder, 5.8 - swing, 1, 2.5, c.shirt);
-  px(6 + shoulder, 5.8 - swing, 1, 2.5, SHADE);
-  px(1 - shoulder, 8.3 + swing, 1, 1.5, c.skin);
-  px(6 + shoulder, 8.3 - swing, 1, 1.5, c.skin);
+  if (armsUp) {
+    // raised for a cheer or a lift (ui/pixelkit.js), held out clear of the head
+    px(0.6 - shoulder, 5.6, 1.4, 1, c.shirt); px(6 + shoulder, 5.6, 1.4, 1, c.shirt);
+    px(0 - shoulder, 3.4, 1, 2.6, c.shirt); px(7 + shoulder, 3.4, 1, 2.6, c.shirt); px(7 + shoulder, 3.4, 1, 2.6, SHADE);
+    px(0 - shoulder, 2.2, 1, 1.2, c.skin); px(7 + shoulder, 2.2, 1, 1.2, c.skin);
+  } else {
+    px(1 - shoulder, 5.8 + swing, 1, 2.5, c.shirt);
+    px(6 + shoulder, 5.8 - swing, 1, 2.5, c.shirt);
+    px(6 + shoulder, 5.8 - swing, 1, 2.5, SHADE);
+    px(1 - shoulder, 8.3 + swing, 1, 1.5, c.skin);
+    px(6 + shoulder, 8.3 - swing, 1, 1.5, c.skin);
+  }
   // trousers with a belt, legs that take turns on a walk, and shoes
   const liftL = Math.max(0, step) * 0.7, liftR = Math.max(0, -step) * 0.7;
   px(2 - hip, 10, 4 + hip * 2, 1, PANTS);

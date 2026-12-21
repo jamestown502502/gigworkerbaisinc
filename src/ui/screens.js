@@ -7,6 +7,7 @@ import { InputManager } from '../engine/input.js';
 import { drawCharacter, moodFor, optionRow, pronounsFor, pronounPreview, randomLook, BUILDS, FACIAL_HAIR, HAIR_COLORS, HAIR_STYLES, PRONOUNS, SHIRT_COLORS, SKIN_TONES } from './character.js';
 import { travelCost } from '../game/gigs.js';
 import { UPGRADES, CONSUMABLES, EVENING_OPTIONS, PHONE, FOOD, RENT } from '../game/loop.js';
+import { phoneButton } from './phone.js';
 import { drawText, drawWrapped, roundRectPath, wrapLines, setTextScale, systemPrefersLargeText, scaledSize } from './text.js';
 
 /** A line height for text of `size`, grown with Large Text the way drawWrapped grows it. */
@@ -380,7 +381,8 @@ export function apartmentScreen(ctx, game) {
   drawCharacter(ctx, 130, 160, 100, 200, s.character, { mood: moodFor(s) });
   if (!game.activeEvent) drawApartmentProps(ctx, game);
   drawText(ctx, `${pronounsFor(s.character).label} · ${BUILDS[s.character.body] ?? BUILDS[0]}`, 180, 392, { size: 13, color: '#c9a876', align: 'center' });
-  button(ctx, 80, 410, 200, 44, 'Edit look', { fontSize: 14, onClick: () => { if (!game.activeEvent) game.openCreator(); } });
+  button(ctx, 80, 410, 90, 44, 'Edit look', { fontSize: 14, onClick: () => { if (!game.activeEvent) game.openCreator(); } });
+  if (!game.activeEvent) phoneButton(ctx, game, 176, 410, 104, 44, { fontSize: 13 });
   // This run's personal goal, from the background's story (game/story.js).
   const story = storyOf(s);
   drawText(ctx, `${story.goal.check(s) ? '✓ ' : ''}Goal: ${story.goal.progress(s)}`, 180, 472, { size: 12, color: story.goal.check(s) ? '#2ecc71' : '#f5deb3', align: 'center', maxWidth: 280 });
@@ -913,6 +915,10 @@ export function resultsScreen(ctx, game) {
   });
 
   button(ctx, 300, 458, 200, 52, 'Continue', { color: '#2c6e49', onClick: () => game.continueFromResults() });
+  // The day is done and tonight asks nothing of you: one tap to the next morning (QoL 2026-12-20).
+  if (game.dayOver() && game.quietEvening()) {
+    button(ctx, 510, 458, 140, 52, '⏩ Skip to morning', { color: '#1c3d66', fontSize: 13, onClick: () => game.fastForwardEvening() });
+  }
 }
 
 // ---------- EVENING ----------
@@ -960,6 +966,7 @@ export function eveningScreen(ctx, game) {
     button(ctx, 410, 526, 340, 52, `Pay rent early $${game.rentEarlyAmount()}`, { color: '#2c5a6e', fontSize: 15, onClick: () => game.askPayRentEarly() });
   }
   // A late ping put off with "Decide later" waits here as a message to open again.
+  if (!game.shopOpen && !game.billsOpen && !game.wrapUpOpen) phoneButton(ctx, game, 50, 462, 340, 44);
   if (!game.shopOpen && game.ping && !game.ping.resolved && game.ping.snoozed) {
     button(ctx, 50, 412, 340, 40, '📱 Late ping waiting: reply', { color: '#2c5a6e', fontSize: 14, onClick: () => { game.ping.snoozed = false; } });
   }

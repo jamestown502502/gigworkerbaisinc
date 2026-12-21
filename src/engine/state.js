@@ -21,6 +21,7 @@ export class GameState {
     this.characterCreated = false; // a new run opens on the character creator until this is set
     this.inventory = [];
     this.gigHistory = [];
+    this.inbox = [];             // the phone's messages this run, newest last (ui/phone.js)
     this.repeatClients = [];
     this.todayGigs = [];
     this.upgradesOwned = [];
