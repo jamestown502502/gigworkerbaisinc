@@ -131,6 +131,18 @@ export function renderListings(ctx, game) {
     drawText(ctx, `Energy after: ${Math.round(s.energy - check.need)}  ·  Hours after: ${s.hoursLeft - sel.hours}`, 310, 596, { size: 12, color: '#c9a876', align: 'center', font: 'monospace' });
   }
   button(ctx, 450, 526, 200, 52, 'Call It a Day', { color: '#5d4023', onClick: () => game.goEvening() });
+  // One tap: the job that pays most for the energy it costs, picked and scrolled into view.
+  const pick = bestForEnergy(gigs, (g) => game.canAffordGig(g).ok, s);
+  button(ctx, 660, 526, 130, 52, '⚡ Best pick', {
+    color: '#6e4a1c', fontSize: 14, disabled: !pick,
+    onClick: () => {
+      game.selectedGig = pick;
+      const i = gigs.indexOf(pick);
+      if (i < game.listScroll || i >= game.listScroll + VISIBLE) game.listScroll = Math.max(0, Math.min(i, maxScroll));
+      game.message = `Best for your energy: ${pick.title}, $${pick.payout} for ${totalCost(pick, s)} energy.`;
+    },
+    onDisabled: () => { playError(); game.message = 'Nothing on the board fits your energy and hours right now.'; },
+  });
   button(ctx, 24, 526, 160, 52, '📅 This week', { color: '#1c3d66', fontSize: 14, onClick: () => { game.weekOpen = true; } });
   if (game.message) {
     // On a backing pill: bare text here sat on top of the last card and was hard to read.
@@ -159,6 +171,16 @@ export function bestPerHour(gigs, canTake, state = null) {
   const open = gigs.filter((g) => canTake(g) && !SHIFT_JOBS.includes(g.choiceTree));
   if (open.length < 2) return null;
   return open.reduce((a, g) => (listingRate(g, state) > listingRate(a, state) ? g : a));
+}
+
+/** The job that pays the most for each point of energy it costs, among those the player can take
+ *  right now (shift jobs left out, as above). Energy is what runs out first in a day, so this is
+ *  the one-tap answer to "what should I do with what I have left?". Null when nothing can be taken. */
+export function bestForEnergy(gigs, canTake, state) {
+  const open = gigs.filter((g) => canTake(g) && !SHIFT_JOBS.includes(g.choiceTree));
+  if (!open.length) return null;
+  const value = (g) => g.payout / Math.max(1, totalCost(g, state));
+  return open.reduce((a, g) => (value(g) > value(a) ? g : a));
 }
 
 function drawGigCard(ctx, x, y, w, h, gig, game, s, isBest = false) {

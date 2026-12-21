@@ -116,7 +116,7 @@ describe('every month twist is survivable (2026-10-02)', () => {
       const runs = Array.from({ length: N }, (_, i) => playRun(5000 + i, 'balanced', t.id));
       for (const r of runs) expect(r.done || r.evicted).toBe(true);
       expect(runs.filter((r) => r.evicted).length / N).toBeLessThan(0.45);
-    });
+    }, 20_000);   // 60 full months: ~3-4 s alone, past vitest's 5 s default on a loaded machine (2026-12-20)
   }
 });
 

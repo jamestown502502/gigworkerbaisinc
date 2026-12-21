@@ -22,6 +22,7 @@ import { rollMonth, rentExtra, supportMultiplier, scamMultiplier, windDownMultip
 import { UI } from '../ui/screens.js';
 import * as screens from '../ui/screens.js';
 import { renderHUD } from '../ui/hud.js';
+import { notify, stepToasts, renderToast, phoneOverlay } from '../ui/phone.js';
 import { renderListings } from '../ui/listings.js';
 import { TUTORIAL_STEPS, renderTutorial } from '../ui/tutorial.js';
 import { spawnBurst, spawnFloatingText, triggerShake, triggerTint, getShakeOffset, updateFX, renderFX, renderTint, renderTokens, spawnFlyToken } from '../ui/fx.js';
@@ -136,6 +137,9 @@ export class Game {
     this.message = '';
     this.restDay = false;
     this.settingsOpen = false;
+    this.phoneOpen = false;      // the Phone Hub (ui/phone.js)
+    this.phoneTab = 'hustl';
+    this.toasts = [];            // notification banners waiting their turn
     this.confirmReset = false;
     this.hudTooltip = null;
     this.hudTooltipT = 0;
@@ -279,6 +283,7 @@ export class Game {
   /** Every phase change goes through here so it can carry a transition. `kind` null = instant. */
   setPhase(next, kind = null, meta = {}) {
     this.weekOpen = false;   // the week board belongs to the screen it was opened on
+    this.phoneOpen = false;  // ...and so does the phone
     this.lastPhaseRequest = next;   // read by the tutorial when a tap goes through it (processInput)
     const apply = () => { this.phase = next; };
     if (!kind) { apply(); return; }
@@ -784,6 +789,11 @@ export class Game {
     }
     const pool = pleased ? GOOD_REVIEWS : MIXED_REVIEWS;
     const review = withPronouns(pool[s.gigsCompleted % pool.length], s.character);
+    // The phone (ui/phone.js): the pay lands in the bank, the client rates you, the app keeps score.
+    if (payout > 0) notify(this, 'bank', `+$${payout} from ${gig.title}`);
+    notify(this, 'ratings', `${gig.client || 'Your client'}: "${review}"`);
+    for (const line of items.filter((i) => /streak|quest/i.test(i.label))) notify(this, 'hustl', `${line.label}: +$${line.amount}`);
+    if (levelUp) notify(this, 'hustl', `Level up: ${levelUp.name} at ${levelUp.trade.toLowerCase()}.`);
     this.results = {
       review,
       payout,
@@ -818,11 +828,37 @@ export class Game {
     s.save();
   }
 
+  /** No more work today: Continue from a receipt would go to the evening. */
+  dayOver() {
+    const s = this.state;
+    const canBrowse = !s.phoneCut && !s.listingsLockedToday;
+    return !(canBrowse && s.hoursLeft >= 1 && s.energy >= 8 && s.todayGigs.length > 0);
+  }
+
+  /** An evening with nothing that needs you: no bills tonight or tomorrow (the evening before bills
+   *  keeps its forecast and Pay early), nothing overdue, no chores note,
+   *  and not the last night of the run (the summary comes next). It can be slept through. */
+  quietEvening() {
+    const s = this.state;
+    if (this.restDay || this.skippedDay || this.billsOpen || this.wrapUpOpen) return false;
+    if (s.daysUntilBills <= 1 || s.unpaidRent > 0 || s.phoneCut || s.eveningNoteDay === s.day) return false;
+    return s.freePlay || s.day < RUN_LENGTH_DAYS;
+  }
+
+  /** Sleep through a quiet evening straight from the last receipt. A late ping still comes in:
+   *  then the evening opens as usual, so the choice it asks for is never skipped. */
+  fastForwardEvening() {
+    if (!this.dayOver() || !this.quietEvening()) return;
+    this.results = null;
+    this.message = '';
+    if (this.rollPing()) { this.goEvening(); return; }
+    this.sleep();
+  }
+
   continueFromResults() {
     this.results = null;
     const s = this.state;
-    const canBrowse = !s.phoneCut && !s.listingsLockedToday;
-    if (canBrowse && s.hoursLeft >= 1 && s.energy >= 8 && s.todayGigs.length > 0) {
+    if (!this.dayOver()) {
       this.goBrowse();
     } else {
       this.message = s.energy < 8 ? "You're completely spent. Time to head home." : '';
@@ -845,13 +881,21 @@ export class Game {
     }
     // A late-night ping: someone wants you at 6 a.m. tomorrow. Whether you take it is the
     // work-life-balance beat — the modal shows tomorrow's energy either way.
+    this.rollPing();
+    if (this.phase !== 'EVENING') this.setPhase('EVENING', 'dusk');
+  }
+
+  /** The late-night ping, rolled once per evening. True when one came in. */
+  rollPing() {
+    const s = this.state;
     if (!this.restDay && s.day >= 3 && s.eveningDoneDay !== s.day && !this.ping && Math.random() < 0.35) {
       const gig = makeReferralGig(s);
       gig.title = 'Early call: ' + gig.title.replace('Referral: ', '');
       gig.description = 'They need you at 6 a.m. sharp.';
       this.ping = { gig, resolved: false, text: '' };
+      notify(this, 'texts', `"${gig.title.replace('Early call: ', '')} tomorrow, 6 a.m. sharp. $${gig.payout}. You in?"`, { banner: false });
     }
-    if (this.phase !== 'EVENING') this.setPhase('EVENING', 'dusk');
+    return !!(this.ping && !this.ping.resolved);
   }
 
   backFromEvening() {
@@ -1201,6 +1245,8 @@ export class Game {
     const worry = applyMorningWorry(s, this.billsDueTotal());
     if (unanswered && !this.message) this.message = "You never answered last night's ping. They found someone else.";
     if (appLine && !this.message) this.message = appLine;
+    if (appLine) notify(this, 'hustl', appLine, { banner: false });
+    notify(this, 'hustl', `${s.todayGigs.length} listings on the board for day ${s.day}.`);
     if (worry && !this.message) this.message = worryLine(worry);
     this.setPhase('MORNING', 'sunrise', { fromDay, toDay: s.day });
     s.save();
@@ -1264,6 +1310,7 @@ export class Game {
     audio.setMusicState(this.musicStateFor());
     this.musicCheckT = (this.musicCheckT || 0) + dt;
     if (this.musicCheckT >= 1) { this.musicCheckT = 0; audio.ensureMusic(); }
+    stepToasts(this, dt);
     if (this.transition) {
       if (stepTransition(this.transition, dt)) this.transition = null;
       return; // the world holds still under the cover
@@ -1408,6 +1455,8 @@ export class Game {
     else if (this.resumePrompt) screens.resumeModal(ctx, this);
     else if (this.mathOpen && (this.phase === 'SUMMARY' || this.phase === 'GAMEOVER')) screens.monthMathModal(ctx, this);
     else if (this.weekOpen && (this.phase === 'MORNING' || this.phase === 'BROWSE')) screens.weekModal(ctx, this);
+    else if (this.phoneOpen && (this.phase === 'MORNING' || this.phase === 'EVENING')) phoneOverlay(ctx, this);
+    renderToast(ctx, this);
     renderFX(ctx);
     renderTokens(ctx);
     if (this.tutorialVisible()) renderTutorial(ctx, this);
@@ -1543,6 +1592,7 @@ export class Game {
     if (this.settingsOpen) { this.settingsOpen = false; this.confirmReset = false; return true; }
     if (this.mathOpen) { this.mathOpen = false; this.mathPage = 0; return true; }
     if (this.weekOpen) { this.weekOpen = false; return true; }
+    if (this.phoneOpen) { this.phoneOpen = false; return true; }
     if (this.rentPay) { this.rentPay = null; return true; }
     if (this.confirmRentEarly) { this.confirmRentEarly = false; return true; }
     if (this.shopOpen) { this.shopOpen = false; return true; }
