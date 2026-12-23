@@ -42,6 +42,7 @@ for (const [name, [state, go]] of Object.entries(SCREENS)) {
 }
 
 test('a new player starts a career, and moves up by tapping', async ({ page }) => {
+  test.setTimeout(120_000); // the iPhone runner needs 45-60 s for these taps
   await boot(page, { save: NEW });
   expect(await phase(page)).toBe('CREATE');
   await tapLabel(page, 'Start Day 1');

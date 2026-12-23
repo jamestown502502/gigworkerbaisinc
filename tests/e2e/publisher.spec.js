@@ -28,6 +28,7 @@ test('the week board by keyboard: Escape closes it, and it never survives a scre
 });
 
 test('a finished job says what it really paid per hour', async ({ page }) => {
+  test.setTimeout(120_000); // the iPhone runner needs 45-60 s for these taps
   await boot(page);
   await settleMorning(page);
   const r = await page.evaluate(() => {
