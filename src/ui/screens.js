@@ -23,7 +23,11 @@ import { skillFor, transferFor } from '../game/skills.js';
 import { monthTitle } from '../game/mastery.js';
 import { APP_NAME, appReport } from '../game/app.js';
 import { MONTH_TYPES, monthTypeOf, billsMeter, rentSurcharge } from '../game/month.js';
+import { homeOf, nextHome, moveCheck, savingsLine, careerRecap, HOMES, EVICTED_MIN_CASH, furnitureOpen, FURNITURE, owns } from '../game/career.js';
 import { stressEdge } from '../game/microgames.js';
+
+/** The home behind the morning, evening and month-end screens. */
+const homeBg = (s) => homeOf(s)?.bg || 'apartment';
 
 // ---------- immediate-mode UI ----------
 export const UI = {
@@ -239,7 +243,8 @@ export function creatorScreen(ctx, game) {
 
   // Randomize is the secondary action, styled as an outline so "Start Day 1" clearly leads (QA round
   // 2 #17). It respects the pronouns picked above (QA round 2 #7); every option stays open by hand.
-  button(ctx, 330, 504, 170, 42, 'Randomize', { ghost: true, fontSize: 14, onClick: () => set(randomLook(s.character)) });
+  const RX = game.creatorEditing ? 330 : 444, RW = game.creatorEditing ? 170 : 102;
+  button(ctx, RX, 504, RW, 42, 'Randomize', { ghost: true, fontSize: 14, onClick: () => set(randomLook(s.character)) });
   if (game.creatorEditing) {
     // Editing an existing look: Save stays disabled until something changes (QA round 2 #13), and
     // Back leaves without changing anything, so there is always a way out.
@@ -256,9 +261,18 @@ export function creatorScreen(ctx, game) {
     button(ctx, 560, 500, 210, 50, 'Start Day 1  >', { color: '#2c6e49', fontSize: 17, onClick: () => game.finishCreator() });
     // How tight the month is (game/month.js). Tapping cycles; the line under the buttons says
     // exactly what changes, so the choice is informed.
+    // Career (game/career.js) is the way in; Quick Month is one month on its own, with its own dial.
+    const career = s.startMode !== 'quick';
+    const mode = (x, label, id, on) => button(ctx, x, 500, 120, 50, label, { color: on ? '#8a5a12' : '#2a2018', border: on ? BRAND.gold : '#6b5236', fontSize: 14, onClick: () => { s.startMode = id; s.save(); } });
+    mode(30, career ? '✓ Career' : 'Career', 'career', career);
+    mode(156, career ? 'Quick Month' : '✓ Quick Month', 'quick', !career);
+    if (career) {
+      drawText(ctx, 'Month by month, from one rented room to an uptown apartment. Move up when you have saved enough.', 400, 578, { size: 12, color: '#e8dcc4', align: 'center', maxWidth: 740 });
+      return;
+    }
     const mt = monthTypeOf(s);
     const nextType = MONTH_TYPES[(MONTH_TYPES.indexOf(mt) + 1) % MONTH_TYPES.length];
-    button(ctx, 30, 500, 270, 50, `${mt.name}  ›`, { color: mt.id === 'steady' ? '#2c5a6e' : mt.id === 'tight' ? '#7a5a20' : '#7a3020', fontSize: 15, onClick: () => { s.monthType = nextType.id; s.save(); } });
+    button(ctx, 284, 500, 152, 50, `${mt.name}  ›`, { color: mt.id === 'steady' ? '#2c5a6e' : mt.id === 'tight' ? '#7a5a20' : '#7a3020', fontSize: 15, onClick: () => { s.monthType = nextType.id; s.save(); } });
     drawText(ctx, mt.text, 400, 578, { size: 12, color: '#e8dcc4', align: 'center', maxWidth: 740 });
   }
 }
@@ -347,11 +361,15 @@ export function apartmentProps(s) {
     ['Work Gloves', 'propGloves', 'Work Gloves: physical gigs cost 5 less energy.'], ['Phone Upgrade', 'propPhone', 'Phone Upgrade: you can see how reliable a client is.'],
     ['Sturdy Leash', 'propLeash', 'Sturdy Leash: a new option on dog walks.']];
   for (const [name, key, line] of buys) if (owned.includes(name)) out.push([key, line]);
-  return out.slice(0, 8);
+  if (!s.career) return out.slice(0, 8);
+  const furniture = FURNITURE.filter((f) => owns(s, f.id)).map((f) => [f.prop, `${f.name}: ${f.effect}.`]);
+  return [...furniture, ...out].slice(0, 16);
 }
 
 function drawApartmentProps(ctx, game) {
-  const slots = [[40, 166], [256, 166], [40, 222], [256, 222], [40, 278], [256, 278], [40, 334], [256, 334]];
+  // A furnished career home can hold more than eight things: two narrow columns each side of you.
+  const many = apartmentProps(game.state).length > 8;
+  const slots = many ? [166, 222, 278, 334].flatMap((y) => [[10, y], [64, y], [240, y], [294, y]]) : [[40, 166], [256, 166], [40, 222], [256, 222], [40, 278], [256, 278], [40, 334], [256, 334]];
   apartmentProps(game.state).forEach(([key, line], i) => {
     const [x, y] = slots[i];
     // a pool of lamp light behind each, so dark pixel art reads on the dark panel
@@ -366,7 +384,7 @@ function drawApartmentProps(ctx, game) {
 // ---------- APARTMENT (morning) ----------
 export function apartmentScreen(ctx, game) {
   const s = game.state;
-  drawBackground(ctx, 'apartment', 0.45);
+  drawBackground(ctx, homeBg(s), 0.45);
   messageBar(ctx, game);
 
   // character + customizer panel (customizer is inert while an event is up — QA #14)
@@ -385,7 +403,15 @@ export function apartmentScreen(ctx, game) {
   if (!game.activeEvent) phoneButton(ctx, game, 176, 410, 104, 44, { fontSize: 13 });
   // This run's personal goal, from the background's story (game/story.js).
   const story = storyOf(s);
-  drawText(ctx, `${story.goal.check(s) ? '✓ ' : ''}Goal: ${story.goal.progress(s)}`, 180, 472, { size: 12, color: story.goal.check(s) ? '#2ecc71' : '#f5deb3', align: 'center', maxWidth: 280 });
+  if (s.career) {
+    // In a career the goal is the next home: the plate fills with gold as you save.
+    const save = savingsLine(s);
+    ctx.save();
+    roundRectPath(ctx, 36, 457, 288, 24, 12); ctx.clip();
+    ctx.fillStyle = 'rgba(253, 184, 11, 0.28)'; ctx.fillRect(36, 457, 288 * save.share, 24);
+    ctx.restore();
+    drawText(ctx, save.text, 180, 472, { size: 12, weight: 'bold', color: '#ffe9b8', align: 'center', maxWidth: 272 });
+  } else drawText(ctx, `${story.goal.check(s) ? '✓ ' : ''}Goal: ${story.goal.progress(s)}`, 180, 472, { size: 12, color: story.goal.check(s) ? '#2ecc71' : '#f5deb3', align: 'center', maxWidth: 280 });
 
   // stats summary panel
   // Two compact stat lines, then this week's bills and the rent forecast as their own labelled card
@@ -415,7 +441,7 @@ export function apartmentScreen(ctx, game) {
   }
   const panelH = Math.max(220, 64 + need);
   panel(ctx, 360, 120, 410, panelH);
-  drawText(ctx, `Morning — Day ${s.day}${s.freePlay && s.day > RUN_LENGTH_DAYS ? ' (free play)' : ''}`, 380, 152, { size: 22, weight: 'bold', color: '#ffffff' });
+  drawText(ctx, `Morning — ${s.career ? `Month ${s.career.month}, ` : ''}Day ${s.day}${s.freePlay && s.day > RUN_LENGTH_DAYS ? ' (free play)' : ''}`, 380, 152, { size: 22, weight: 'bold', color: '#ffffff' });
   let ly = 178;
   for (const line of lines) ly = drawWrapped(ctx, line, 380, ly, 370, 19, { size: 14, color: '#e0e0e0', maxWidth: 370 });
   ly = billsCard(ctx, game, 380, ly + 8, 370) + 6;
@@ -924,7 +950,7 @@ export function resultsScreen(ctx, game) {
 // ---------- EVENING ----------
 export function eveningScreen(ctx, game) {
   const s = game.state;
-  drawBackground(ctx, 'apartment', 0.62);
+  drawBackground(ctx, homeBg(s), 0.62);
   // lamp-light: the evening apartment is the morning one with the warmth turned down and a lit corner
   const g = ctx.createRadialGradient(150, 200, 20, 150, 200, 420);
   g.addColorStop(0, 'rgba(255,190,90,0.22)'); g.addColorStop(1, 'rgba(255,190,90,0)');
@@ -1011,7 +1037,7 @@ function eveningChoicePanel(ctx, game, x, y, w, h) {
 }
 
 export function eveningGameScreen(ctx, game) {
-  drawBackground(ctx, 'apartment', 0.7);
+  drawBackground(ctx, homeBg(game.state), 0.7);
   ctx.fillStyle = '#2c5a6e';
   ctx.fillRect(0, 60, 800, 36);
   drawText(ctx, `Evening — Day ${game.state.day}`, 400, 78, { size: 16, weight: 'bold', color: '#ffffff', align: 'center', outline: true });
@@ -1095,7 +1121,12 @@ function shopPanel(ctx, game, x, y, w, h) {
   drawSprite(ctx, 'items', x + 16, y + 10, 30, 30);
   drawText(ctx, 'SHOP', x + 54, y + 31, { size: 18, weight: 'bold', color: '#ffd700' });
   drawText(ctx, `Cash $${Math.round(s.cash)}`, x + w - 18, y + 31, { size: 14, weight: 'bold', color: '#2ecc71', align: 'right', font: 'monospace' });
-  const rows = [
+  const home = s.career && FURNITURE.some((f) => owns(s, f.id) || furnitureOpen(s).includes(f));
+  if (home) for (const [i, [id, label]] of [['tools', 'Tools'], ['home', 'Furniture']].entries()) {
+    const on = (game.shopTab || 'tools') === id;
+    button(ctx, x + 118 + i * 100, y + 8, 94, 34, label, { color: on ? '#8a5a12' : '#2a2018', border: on ? BRAND.gold : '#6b5236', fontSize: 13, onClick: () => { game.shopTab = id; } });
+  }
+  const rows = home && game.shopTab === 'home' ? FURNITURE.filter((f) => owns(s, f.id) || furnitureOpen(s).includes(f)).map((f) => ({ ...f, kind: 'home', canBuyNow: !owns(s, f.id) })) : [
     ...CONSUMABLES.map((c) => ({ ...c, kind: 'food', canBuyNow: c.canBuy(s) })),
     ...UPGRADES.filter((u) => !s.upgradesOwned.includes(u.name)).map((u) => ({ ...u, kind: 'upgrade', canBuyNow: true })),
   ];
@@ -1109,7 +1140,7 @@ function shopPanel(ctx, game, x, y, w, h) {
     const uy = y + 50 + i * PITCH;
     if (i > 0) { ctx.strokeStyle = 'rgba(139,90,43,0.45)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x + 16, uy - 4); ctx.lineTo(x + w - 16, uy - 4); ctx.stroke(); }
     drawText(ctx, `${up.kind === 'food' ? '🍞 ' : ''}${up.name} — $${up.cost}`, x + 18, uy + 17, { size: 14, weight: 'bold', color: '#f0f0f0', maxWidth: w - 120 });
-    drawText(ctx, up.canBuyNow ? up.effect : 'Already ate today. Back on the shelf tomorrow.', x + 18, uy + 35, { size: 12, color: '#b5a488', maxWidth: w - 120 });
+    drawText(ctx, up.canBuyNow || up.kind === 'home' ? up.effect : 'Already ate today. Back on the shelf tomorrow.', x + 18, uy + 35, { size: 12, color: '#b5a488', maxWidth: w - 120 });
     // QA round 4 #5 (2026-11-19): a bought item kept its "Buy" label and answered every tap with
     // an error buzz, so it looked buyable twice. It now reads "Bought" and ignores taps.
     const bought = !up.canBuyNow;
@@ -1117,7 +1148,7 @@ function shopPanel(ctx, game, x, y, w, h) {
       color: '#2c6e49',
       disabled: s.cash < up.cost || bought,
       fontSize: 13,
-      onClick: () => game.buyUpgrade(up),
+      onClick: () => (up.kind === 'home' ? game.buyFurniture(up.id) : game.buyUpgrade(up)),
       onDisabled: bought ? null : () => { playError(); game.message = `You need $${up.cost} for that.`; },
     });
   });
@@ -1356,7 +1387,7 @@ export function resumeModal(ctx, game) {
   // Which run, which day of how many: a fresh run after a finished month must never read as
   // progress lost (QA round 3 #11: a tester saw "Day 6" and took it for their 30-day run).
   const dayText = s.freePlay && s.day > RUN_LENGTH_DAYS ? `Day ${s.day} (free play)` : `Day ${s.day} of ${RUN_LENGTH_DAYS}`;
-  drawText(ctx, `Run ${s.runNumber || 1}  ·  ${dayText}`, 400, 182, { size: 16, weight: 'bold', color: '#f0f0f0', align: 'center' });
+  drawText(ctx, s.career ? `${homeOf(s).name}  ·  Month ${s.career.month}  ·  ${dayText}` : `Run ${s.runNumber || 1}  ·  ${dayText}`, 400, 182, { size: 16, weight: 'bold', color: '#f0f0f0', align: 'center' });
   drawText(ctx, `$${Math.round(s.cash)}  ·  ${s.gigsCompleted} gigs done  ·  ${(Math.round(s.reputation * 2) / 2).toFixed(1)} ★`, 400, 206, { size: 14, color: '#e0e0e0', align: 'center' });
   const rent = rentStatusLine(game);
   drawText(ctx, rent.text, 400, 232, { size: 14, weight: 'bold', color: rent.warn ? '#ff8a7e' : '#c9a876', align: 'center', maxWidth: 390 });
@@ -1364,7 +1395,7 @@ export function resumeModal(ctx, game) {
   const when = playedAt(s.savedAt);
   const meta = [twist && twist.name, when && `Last played ${when}`].filter(Boolean).join('  ·  ');
   if (meta) drawText(ctx, meta, 400, 254, { size: 12, color: '#b5a488', align: 'center', maxWidth: 390 });
-  const lr = s.lastRun;
+  const lr = s.career ? null : s.lastRun;
   if (lr) {
     const how = lr.evicted ? `evicted on day ${lr.day}` : lr.complete ? `finished all ${RUN_LENGTH_DAYS} days with $${lr.cash}` : `stopped on day ${lr.day} with $${lr.cash}`;
     drawText(ctx, `Your last run: ${how}`, 400, 274, { size: 12, color: '#b5a488', align: 'center', maxWidth: 390 });
@@ -1373,7 +1404,7 @@ export function resumeModal(ctx, game) {
     button(ctx, 250, 300, 300, 56, 'Continue', { color: '#2c6e49', onClick: () => { game.resumePrompt = false; } });
     button(ctx, 250, 372, 300, 56, 'New game', { color: '#5d4023', onClick: () => { game.confirmNewGame = true; } });
   } else {
-    drawWrapped(ctx, 'Start over from Day 1? This run will be deleted. Your settings are kept.', 400, 312, 300, 20, { size: 15, color: '#ffb3a8', align: 'center' });
+    drawWrapped(ctx, s.career ? 'Start over? This career will be deleted: your home, skills and savings. Your settings are kept.' : 'Start over from Day 1? This run will be deleted. Your settings are kept.', 400, 312, 300, 20, { size: 15, color: '#ffb3a8', align: 'center' });
     button(ctx, 250, 372, 145, 56, 'Keep playing', { color: '#2c6e49', fontSize: 14, onClick: () => { game.confirmNewGame = false; game.resumePrompt = false; } });
     button(ctx, 405, 372, 145, 56, 'Start over', { color: '#7a3020', fontSize: 14, onClick: () => game.newGame() });
   }
@@ -1578,8 +1609,71 @@ function runVerdict(s) {
   return 'Thirty days. Every bill paid, barely, and nothing left over. Sound familiar?';
 }
 
+/** Day 30 of a career: what the month came to, then the choice to move up or stay (game/career.js). */
+function careerSummary(ctx, game) {
+  const s = game.state, h = homeOf(s), next = nextHome(s), m = moveCheck(s), c = s.career;
+  ctx.fillStyle = '#0d0906';
+  ctx.fillRect(0, 0, 800, 600);
+  drawBackground(ctx, h.bg, 0.6);
+  panel(ctx, 110, 40, 580, 520, { alpha: 0.95 });
+  const review = (x, w) => button(ctx, x, 492, w, 50, 'Month in review', { color: '#6b4a2e', fontSize: 14, onClick: () => { game.mathOpen = true; game.mathPage = 0; } });
+  const debts = [['rent', s.unpaidRent], ['phone', s.unpaidPhone]].filter(([, n]) => n > 0);
+  const payOff = debts.find(([, n]) => s.cash >= n);
+
+  if (!next && c.finished) {
+    // The ending: three homes, what each month made of you, and the door left open.
+    const r = careerRecap(s);
+    drawText(ctx, 'YOU MADE IT UPTOWN', 400, 84, { size: 30, weight: 'bold', color: '#ffd700', align: 'center', outline: true });
+    drawText(ctx, `${r.months} month${r.months === 1 ? '' : 's'}  ·  $${r.earned.toLocaleString('en-US')} earned  ·  ${r.gigs} gigs  ·  $${r.rent.toLocaleString('en-US')} in rent`, 400, 116, { size: 15, weight: 'bold', color: '#f0f0f0', align: 'center', maxWidth: 540 });
+    let y = 138;
+    for (const home of r.homes) {
+      ctx.fillStyle = 'rgba(255,255,255,0.05)'; roundRectPath(ctx, 134, y, 532, 78, 8); ctx.fill();
+      homeThumb(ctx, home.bg, 142, y + 7, 114, 64);
+      const n = home.months.length, titles = [...new Set(home.months.map((x) => x.title))].slice(-3).join(', ');
+      drawText(ctx, `${home.name}: ${n} month${n === 1 ? '' : 's'}`, 272, y + 30, { size: 17, weight: 'bold', color: '#ffe9b8' });
+      drawText(ctx, titles, 272, y + 54, { size: 13, color: '#e0e0e0', maxWidth: 380 });
+      y += 86;
+    }
+    const drops = r.evictions ? `Evicted ${r.evictions === 1 ? 'once' : `${r.evictions} times`}, and came back. ` : 'Never evicted. ';
+    drawWrapped(ctx, `${drops}You started with one room and $200. The skills, the regulars and the ${r.furniture ? 'furniture' : 'keys'} are yours.`, 400, y + 22, 520, 20, { size: 15, color: '#c9e4d3', align: 'center' });
+    button(ctx, 128, 492, 176, 50, 'Keep playing', { color: '#2c6e49', fontSize: 15, onClick: () => game.stayPut() });
+    review(312, 176);
+    button(ctx, 496, 492, 176, 50, game.confirmReset ? 'Start over? YES' : 'New career', { color: game.confirmReset ? '#7a3020' : '#5d4023', fontSize: 14, onClick: () => { if (game.confirmReset) game.newGame(); else game.confirmReset = true; } });
+    return;
+  }
+
+  drawText(ctx, `DAY 30: ${h.name.toUpperCase()}`, 400, 86, { size: 30, weight: 'bold', color: '#ffd700', align: 'center', outline: true });
+  drawText(ctx, `Month ${c.month}  ·  ${monthTitle(s).title}`, 400, 114, { size: 15, weight: 'bold', color: '#f5deb3', align: 'center' });
+  const rows = [['Cash on hand', `$${Math.round(s.cash)}`], ['Earned this month', `$${Math.round(s.totalEarned)}`], ['Gigs completed', `${s.gigsCompleted}`], ['Reputation', `${s.reputation.toFixed(1)} ★`], ['Balance', `${Math.round(s.health)} — ${balanceVerdict(s.health)}`]];
+  if (debts.length) rows.push(['Still owed', debts.map(([k, n]) => `$${n} ${k}`).join(', ')]);
+  rows.forEach(([k, v], i) => {
+    const y = 146 + i * 25;
+    drawText(ctx, k, 190, y, { size: 15, color: '#c9a876' });
+    drawText(ctx, v, 610, y, { size: 15, weight: 'bold', color: k === 'Still owed' ? '#ffb27a' : '#f0f0f0', align: 'right', font: 'monospace' });
+  });
+  if (next) {
+    ctx.fillStyle = 'rgba(253,184,11,0.10)'; roundRectPath(ctx, 134, 300, 532, 122, 10); ctx.fill();
+    ctx.strokeStyle = m.ok ? BRAND.gold : '#6b5236'; ctx.lineWidth = 2; roundRectPath(ctx, 134, 300, 532, 122, 10); ctx.stroke();
+    homeThumb(ctx, next.bg, 146, 312, 174, 98);
+    drawText(ctx, `${next.name}: $${next.move}`, 338, 332, { size: 18, weight: 'bold', color: '#ffe9b8' });
+    drawWrapped(ctx, `$${next.rent} a week. ${next.text}`, 338, 354, 316, 18, { size: 13, color: '#e0e0e0' });
+    drawText(ctx, m.ok ? `Leaves you $${Math.round(s.cash - next.move + (s.rentPrepaid ? game.rentEarlyAmount() : 0))}.` : m.reason, 400, 448, { size: 15, weight: 'bold', color: m.ok ? '#9fe3b8' : '#ffb27a', align: 'center', maxWidth: 540 });
+  } else drawWrapped(ctx, 'End a month here with nothing owed and your career is complete.', 400, 350, 480, 22, { size: 16, color: '#e0e0e0', align: 'center' });
+  if (payOff) button(ctx, 128, 492, 176, 50, `Pay $${payOff[1]} ${payOff[0]}`, { color: '#7a5a20', fontSize: 14, onClick: () => { game.payDebt(payOff[0]); if (!s.unpaidRent && !s.unpaidPhone) game.settleMonthEnd(); } });
+  else button(ctx, 128, 492, 176, 50, next ? 'Move up' : 'Not yet', { color: '#2c6e49', fontSize: 16, disabled: !m.ok, onClick: () => game.moveUp(), onDisabled: () => playError() });
+  button(ctx, 312, 492, 176, 50, 'Stay another month', { color: '#2c5a6e', fontSize: 14, onClick: () => game.stayPut() });
+  review(496, 176);
+}
+
+/** A home's painting, small, in a frame. */
+function homeThumb(ctx, key, x, y, w, h) {
+  drawSprite(ctx, key, x, y, w, h);
+  ctx.strokeStyle = '#8b5a2b'; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h);
+}
+
 export function summaryScreen(ctx, game) {
   const s = game.state;
+  if (s.career) { careerSummary(ctx, game); return; }
   ctx.fillStyle = '#0d0906';
   ctx.fillRect(0, 0, 800, 600);
   drawBackground(ctx, 'apartment', 0.78);
@@ -1626,6 +1720,22 @@ export function gameOverScreen(ctx, game) {
   const s = game.state;
   ctx.fillStyle = '#0d0906';
   ctx.fillRect(0, 0, 800, 600);
+  if (s.career) {
+    // Eviction costs a home, not the career (game/career.js moveDown).
+    const h = homeOf(s), start = h.id === 'room', down = start ? null : HOMES[HOMES.indexOf(h) - 1];
+    const left = Math.max(EVICTED_MIN_CASH, Math.round(s.cash - s.unpaidRent - s.unpaidPhone));
+    drawText(ctx, 'EVICTED', 400, 150, { size: 38, weight: 'bold', color: '#e74c3c', align: 'center', outline: true });
+    drawText(ctx, `Two weeks without paying rent. You lose ${h.name.toLowerCase()}, not the career.`, 400, 196, { size: 16, color: '#e0e0e0', align: 'center', maxWidth: 700 });
+    const lines = [
+      start ? 'A friend lends you a couch for a week, then you start this month again.' : `You move back to ${down.name.toLowerCase()}: $${down.rent} a week.`,
+      `The rent you owe comes out of your cash. You start with $${left}.`,
+      'You keep your skills, your regulars, your tools and your furniture.',
+    ];
+    lines.forEach((l, i) => drawText(ctx, l, 400, 256 + i * 34, { size: 16, weight: 'bold', color: i === 2 ? '#9fe3b8' : '#f0f0f0', align: 'center', maxWidth: 720 }));
+    button(ctx, 180, 400, 210, 56, 'Month in review', { color: '#6b4a2e', fontSize: 14, onClick: () => { game.mathOpen = true; game.mathPage = 0; } });
+    button(ctx, 410, 400, 210, 56, start ? 'Start the month again' : `Back to ${down.name.toLowerCase()}`, { color: '#2c6e49', fontSize: 14, onClick: () => game.moveDown() });
+    return;
+  }
   drawText(ctx, 'EVICTED', 400, 180, { size: 38, weight: 'bold', color: '#e74c3c', align: 'center', outline: true });
   drawText(ctx, 'Rent went unpaid for two weeks. The landlord changed the locks.', 400, 232, { size: 15, color: '#e0e0e0', align: 'center' });
   drawText(ctx, `Days survived: ${s.day}`, 400, 300, { size: 17, weight: 'bold', color: '#f0f0f0', align: 'center' });

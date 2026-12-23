@@ -40,8 +40,37 @@ export const CLIENTS = [
 
 export const CLIENT_NAMES = CLIENTS.map((c) => c.name);
 
+// The people of a career's districts (game/career.js). They only hire there, so they are kept off
+// the list every ordinary listing draws from.
+export const DISTRICT_CLIENTS = [
+  { name: 'Bea', meet: 'Bea owns the bistro and talks while tasting three sauces at once.',
+    back: 'Bea waves a spoon. "There you are. Regulars still ask who did the {lastJob}."',
+    wary: 'Bea sets the spoon down. "Last time cost me a lunch service. Careful today."' },
+  { name: 'Marcus', meet: 'Marcus runs an office of forty people and knows where every stapler is.',
+    back: 'Marcus checks a box before you start. "I already know this will go fine."',
+    wary: 'Marcus opens a file with your name on it. "Let us keep this page short today."' },
+  { name: 'Yusuf', meet: 'Yusuf manages the building and walks you in through the good entrance.',
+    back: 'Yusuf holds the elevator. "I put your name on the list myself."',
+    wary: 'Yusuf points at the service door. "We will see how today goes."' },
+  { name: 'Colette', meet: 'Colette teaches dance upstairs and counts everything in eights.',
+    back: 'Colette claps twice. "Five, six, seven, my favorite person."',
+    wary: 'Colette folds her arms. "Last time you missed the count. Again, from the top."' },
+  { name: 'Vivienne', meet: 'Vivienne shakes your hand and looks at your shoes. "You come recommended."',
+    back: 'Vivienne pours you a coffee herself. "I asked for you. Only you."',
+    wary: 'Vivienne does not sit down. "I gave your name to friends. Do not make me sorry."' },
+  { name: 'Mr. Aldous', meet: 'Mr. Aldous asks you to call him Mr. Aldous, then offers you a mint.',
+    back: 'Mr. Aldous offers you two mints. This has never happened before.',
+    wary: 'Mr. Aldous puts the mints away. "Shall we try once more?"' },
+  { name: 'Dr. Osei', meet: 'Dr. Osei is between surgeries and explains the job in nine words.',
+    back: 'Dr. Osei nods. "Precise last time. Same again."',
+    wary: 'Dr. Osei checks a watch. "Last time was not precise. Precision, please."' },
+  { name: 'Ingrid', meet: 'Ingrid collects glass and asks you to walk slowly near all of it.',
+    back: 'Ingrid lets you touch the blue vase. "You have steady hands. I remember."',
+    wary: 'Ingrid has moved the vases to another room. "Just in case."' },
+];
+
 export function clientByName(name) {
-  return CLIENTS.find((c) => c.name === name) || null;
+  return [...CLIENTS, ...DISTRICT_CLIENTS].find((c) => c.name === name) || null;
 }
 
 /** The short form of a gig title for dialogue: "Help Move Furniture" -> "help move furniture". */

@@ -4,6 +4,7 @@ import { CLIENT_NAMES } from './clients.js';
 import { specialistGig } from './mastery.js';
 import { listingsPenalty, travelPenalty, monthPay } from './month.js';
 import { markOffers } from './app.js';
+import { careerJobs, ALL_CAREER_JOBS, owns } from './career.js';
 
 export const GIG_TEMPLATES = [
   { title: 'Help Move Furniture', type: 'physical', payout: [60, 120], hours: [2, 4], risk: [10, 30], location: 'okay', skillReq: 'strength', hasQTE: true, choiceTree: 'movingHelp', outdoor: true },
@@ -24,9 +25,16 @@ export const GIG_TEMPLATES = [
   { title: 'Mystery Shopping — Review Store', type: 'weird', payout: [40, 70], hours: [1, 2], risk: [5, 15], location: 'okay', skillReq: 'none', hasQTE: true, choiceTree: 'mysteryShop', outdoor: false },
 ];
 
+/** A listing's template by its title, district jobs included. */
+export function findTemplate(title) {
+  return [...GIG_TEMPLATES, ...ALL_CAREER_JOBS].find((t) => t.title === title);
+}
+
 const FLAVOR = {
   safe: ['Quiet residential street.', 'Sunny neighborhood, friendly faces.', 'Well-lit block near the park.'],
   okay: ['Busy part of town, keep your wits.', 'The address checks out... mostly.', 'A little out of the way, but fine.'],
+  downtown: ['Glass lobby, visitor badge at the desk.', 'Third floor, right above the tram stop.', 'The elevator plays jazz.'],
+  uptown: ['Expects your best work: a fumble halves the pay.', 'Top client. A fumble costs half the pay.'],
   sketchy: ['The listing has three typos and no photo.', 'Cash only. No questions.', 'The neighbors are watching from windows.'],
 };
 
@@ -54,7 +62,7 @@ export function generateDailyGigs(state) {
   for (const c of state.contracts || []) {
     if (c.nextDay !== state.day) continue;
     c.nextDay += c.every;
-    const t = GIG_TEMPLATES.find((x) => x.title === c.title) || GIG_TEMPLATES[0];
+    const t = findTemplate(c.title) || GIG_TEMPLATES[0];
     const g = instantiate(t, state);
     Object.assign(g, { title: `Contract: ${t.title}`, payout: c.payout, risk: 0, location: 'safe', client: c.client, isRepeat: true, clientReliability: 5, contract: true, standing: 'regular', description: `${c.client}'s standing booking, every ${c.every} days.` });
     gigs.push(g);
@@ -62,7 +70,11 @@ export function generateDailyGigs(state) {
   // A Pro's specialist job (game/mastery.js) heads the board on the days it comes up.
   const special = specialistGig(state, GIG_TEMPLATES, (t) => instantiate(t, state), CLIENT_NAMES);
   if (special) gigs.push(special);
-  for (let i = 0; i < count; i++) {
+  // A career's districts (game/career.js): two of their jobs a day per district open, newest first.
+  const district = careerJobs(state).filter((t) => !(weather?.id === 'rainy' && t.outdoor)).sort(() => Math.random() - 0.5);
+  const local = ['uptown', 'downtown'].flatMap((d) => district.filter((t) => t.district === d).slice(0, 2));
+  for (const t of local) gigs.push(instantiate(t, state));
+  for (let i = 0; i < count - local.length; i++) {
     const t = shuffled[i % shuffled.length];
     gigs.push(instantiate(t, state));
   }
@@ -72,7 +84,7 @@ export function generateDailyGigs(state) {
 
 function instantiate(t, state) {
   // 70% chance to keep template location, otherwise surprise
-  const location = Math.random() < 0.7 ? t.location : pick(['safe', 'okay', 'sketchy']);
+  const location = t.district || Math.random() < 0.7 ? t.location : pick(['safe', 'okay', 'sketchy']);
   let payout = randInt(t.payout[0], t.payout[1]);
   let risk = randInt(t.risk[0], t.risk[1]);
   if (location === 'sketchy') { payout = Math.round(payout * 1.2); risk += 10; }
@@ -80,9 +92,12 @@ function instantiate(t, state) {
   if (state.reputation >= 4) payout = Math.round(payout * 1.25);
   payout = Math.round(payout * payMultiplier(state.twist, t) * twistDayMultiplier(state, t) * backgroundPayMultiplier(state, t) * monthPay(state));
 
+  if (t.type === 'creative' && owns(state, 'desk')) payout = Math.round(payout * 1.1);
+
   // A client you let down twice stops hiring you; one you let down once pays less (depth.js).
-  const hiring = CLIENT_NAMES.filter((n) => clientStanding(state, n) !== 'done');
-  const client = pick(hiring.length ? hiring : CLIENT_NAMES);
+  const names = t.clients || CLIENT_NAMES;
+  const hiring = names.filter((n) => clientStanding(state, n) !== 'done');
+  const client = pick(hiring.length ? hiring : names);
   const standing = clientStanding(state, client);
   const isRepeat = state.repeatClients.includes(client);
   if (isRepeat) payout = Math.round(payout * repeatClientBonus(state.twist));
@@ -103,8 +118,9 @@ function instantiate(t, state) {
     client,
     isRepeat,
     standing,
-    description: pick(FLAVOR[location]),
+    description: pick(FLAVOR[t.district || location]),
     remote: t.type === 'creative' && state.hasLaptop,
+    ...(t.district ? { district: t.district, trip: t.trip, exacting: t.exacting } : {}),
   };
 }
 
@@ -135,6 +151,7 @@ export function weatherGigEnergyMod(gig, weather) {
 export function gigEnergyCost(gig, state) {
   let cost = gig.hours * 3;
   if (gig.type === 'physical' && state.hasGloves) cost = Math.max(0, cost - 5);
+  if (gig.type === 'physical' && owns(state, 'washer')) cost = Math.max(0, cost - 3);
   cost += weatherGigEnergyMod(gig, state.weather);
   if (gig.outdoor) cost += state.eventOutdoorEnergyMod || 0;
   if (state.hungry) cost *= 2;
@@ -146,7 +163,7 @@ export const APP_GIGS = ['rushShift', 'dogWalking', 'mysteryShop'];
 
 export function travelCost(gig, state) {
   if (gig.remote) return 0;
-  let cost = state.energyPerTravel + (state.eventTravelMod || 0) + travelPenalty(state);
+  let cost = state.energyPerTravel + (state.eventTravelMod || 0) + travelPenalty(state) + (gig.trip || 0);
   if (state.hungry) cost *= 2;
   return cost;
 }

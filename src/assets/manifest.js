@@ -18,6 +18,9 @@ const ASSET_MANIFEST = {
     procedural: null,
     size: { w: 800, h: 600 }
   },
+  // Career homes (2026-12-23, Gemini pixel art, reference-matched to apartment.png; game/career.js).
+  homeStudio:    { file: 'media/home-studio.png', procedural: null, size: { w: 800, h: 600 } },
+  homeApartment: { file: 'media/home-apartment.png', procedural: null, size: { w: 800, h: 600 } },
   listingsBoard: {
     file: 'media/listings-board.png',
     procedural: null,
@@ -61,6 +64,12 @@ const ASSET_MANIFEST = {
   propPlantWilt: { file: 'media/props/plantwilt.png', procedural: null, size: { w: 160, h: 160 } },
   propFan:       { file: 'media/props/fan.png', procedural: null, size: { w: 160, h: 160 } },
   propUmbrella:  { file: 'media/props/umbrella.png', procedural: null, size: { w: 160, h: 160 } },
+  propBed:       { file: 'media/props/bed.png', procedural: null, size: { w: 128, h: 128 } },
+  propDesk:      { file: 'media/props/desk.png', procedural: null, size: { w: 128, h: 128 } },
+  propRecords:   { file: 'media/props/records.png', procedural: null, size: { w: 128, h: 128 } },
+  propWasher:    { file: 'media/props/washer.png', procedural: null, size: { w: 128, h: 128 } },
+  propCabinet:   { file: 'media/props/cabinet.png', procedural: null, size: { w: 128, h: 128 } },
+  propSofa:      { file: 'media/props/sofa.png', procedural: null, size: { w: 128, h: 128 } },
 
   character: {
     file: 'media/character.png',
@@ -123,6 +132,14 @@ const ASSET_MANIFEST = {
     propPlantWilt: 'media/props/plantwilt.png',
     propFan: 'media/props/fan.png',
     propUmbrella: 'media/props/umbrella.png',
+    homeStudio: 'media/home-studio.png',
+    homeApartment: 'media/home-apartment.png',
+    propBed: 'media/props/bed.png',
+    propDesk: 'media/props/desk.png',
+    propRecords: 'media/props/records.png',
+    propWasher: 'media/props/washer.png',
+    propCabinet: 'media/props/cabinet.png',
+    propSofa: 'media/props/sofa.png',
     // The cut-out logo (publisher polish 2026-10-12; docs/publisher-upgrade/ASSET_PROVENANCE.md).
     brandWordmark: 'brand/wordmark.webp'
   }

@@ -10,6 +10,7 @@
 //  - Rent forecast: "at your pace you will be $X short", the one number that turns a slow day
 //    into a decision.
 //  - Month insights: why the month went the way it did, from the run's own numbers.
+import { careerMonth } from './career.js';
 
 // ---------------------------------------------------------------- backgrounds
 export const BACKGROUNDS = [
@@ -88,7 +89,7 @@ export function clientMorningOffer(state, rand = Math.random) {
 /** A contract's pay: the job's usual top rate, a little over, every 5 days, no risk. */
 export function contractTerms(state, name, template) {
   const pay = Math.round(((template?.payout?.[1]) || 80) * 1.1);
-  return { client: name, title: template?.title || 'Standing job', payout: pay, every: 5, nextDay: state.day + 2 };
+  return { client: name, title: template?.title || 'Standing job', payout: Math.round(pay * (careerMonth(state)?.pay || 1)), every: 5, nextDay: state.day + 2 };
 }
 
 // ---------------------------------------------------------------- rent forecast

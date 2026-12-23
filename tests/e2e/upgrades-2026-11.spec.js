@@ -45,6 +45,7 @@ test('sorting by a real tap reorders the view and never the saved board', async 
 test('the creator picks the month, and a Tight month starts as it says', async ({ page }) => {
   await boot(page, { tutorialSeen: false });
   expect(await phase(page)).toBe('CREATE');
+  await tapLabel(page, 'Quick Month');   // the month's dial belongs to Quick Month since careers (2026-12-23)
   await tapLabel(page, 'Steady month');
   expect(await page.evaluate(() => window.__game.state.monthType)).toBe('tight');
   const audit = await auditText(page, 'creator, tight month');
