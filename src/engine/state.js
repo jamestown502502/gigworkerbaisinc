@@ -98,6 +98,8 @@ export class GameState {
     this.choresWeek = 0;         // Rent Hike: the week the super's chores were last offered
     this.eveningNoteDay = 0;     // a morning choice already spoke for this evening
     this.monthType = 'steady';   // steady / tight / brutal (game/month.js); the choice is kept across runs
+    this.career = null;          // Career mode (game/career.js): home, month, furniture; null = Quick Month
+    this.startMode = 'career';   // what the creator's Start button begins: 'career' or 'quick'; kept across runs
     this.surprisesSeen = [];     // this run's surprise costs already faced
     this.app = null;             // the gig app's books this run (game/app.js appOf): streak, quests, what its picks paid
     this.mastery = {};           // good runs per job this month (game/mastery.js): levels, pay, the month's title
@@ -155,7 +157,9 @@ export class GameState {
       localStorage.removeItem('gigWorkerState');
     }
   }
-  reset() {
+  /** Start over. `carry` is what a career takes into its next month (game/career.js carryOver); it
+   *  is applied before the one save, so a month change is never half written. */
+  reset(carry = null) {
     const settings = this.settings;
     const character = { ...this.character }; // a new run's creator starts from the last look
     const tutorialSeen = this.tutorialSeen;  // someone starting over has seen it (Settings replays it)
@@ -168,6 +172,7 @@ export class GameState {
     const lastSideGoal = this.sideGoal || this.lastSideGoal;
     const prevTitle = this.prevTitle;
     const monthType = this.monthType || 'steady';
+    const startMode = this.startMode || 'career';
     // Welcome back says which run this is and how the last one ended, so a fresh Day 1 after a
     // finished month never reads as lost progress (QA round 3 #11).
     const played = this.characterCreated && (this.day > 1 || this.gigsCompleted > 0);
@@ -190,8 +195,10 @@ export class GameState {
     this.lastSideGoal = lastSideGoal;
     this.prevTitle = prevTitle;
     this.monthType = monthType;
+    this.startMode = startMode;
     this.runNumber = runNumber;
     this.lastRun = lastRun;
+    if (carry) Object.assign(this, carry);
     this.save();
   }
   clamp() {

@@ -1,4 +1,5 @@
 // Craigslist-style listing board: scrollable gig cards + accept button.
+import { DISTRICTS } from '../game/career.js';
 import { UI, button, drawBackground, TYPE_COLORS } from './screens.js';
 import { drawText, roundRectPath, textWidth } from './text.js';
 import { gigEnergyCost, travelCost, weatherGigEnergyMod } from '../game/gigs.js';
@@ -212,6 +213,7 @@ function drawGigCard(ctx, x, y, w, h, gig, game, s, isBest = false) {
   // orange, and the game's honest one (best pay per hour you can take right now) in blue.
   const app = appOf(s);
   const badges = [];
+  if (gig.district) badges.push([DISTRICTS[gig.district].name.toUpperCase(), '#4a2f6b', '#ead9ff']);
   if (gig.appPick) badges.push([`APP PICK ${app.streak % STREAK_LENGTH}/${STREAK_LENGTH}`, '#7a3a10', '#ffd9b0']);
   if (gig.surge) badges.push(['SURGE +30%', '#7a3a10', '#ffd9b0']);
   if (isBest) badges.push(['BEST $/HOUR', '#1c3d66', '#bfe3ff']);

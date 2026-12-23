@@ -7,6 +7,8 @@
 // Pure rules. loop.js reads rentSurcharge() wherever it reads the rent, applies startFor() when a
 // run begins, and queues surpriseCard() in beginMorning.
 
+import { careerMonth } from './career.js';
+
 export const MONTH_TYPES = [
   { id: 'steady', name: 'Steady month', rent: 0, cash: 200, pay: 1, surprises: false,
     text: 'The standard month. Rent is $600 a week and jobs pay in full.' },
@@ -17,7 +19,7 @@ export const MONTH_TYPES = [
 ];
 
 export function monthTypeOf(state) {
-  return MONTH_TYPES.find((m) => m.id === state?.monthType) || MONTH_TYPES[0];
+  return careerMonth(state) || MONTH_TYPES.find((m) => m.id === state?.monthType) || MONTH_TYPES[0];
 }
 
 /** Dollars a week this month type adds to the rent. */
@@ -64,7 +66,7 @@ export function surpriseFor(state) {
   const open = SURPRISES.filter((x) => !done.includes(x.id));
   if (!open.length) return null;
   const base = open[(week + (state.runNumber || 1)) % open.length];
-  const k = m.id === 'brutal' ? 1.5 : 1;
+  const k = m.surprise || (m.id === 'brutal' ? 1.5 : 1);
   return { ...base, pay: Math.round(base.pay * k) };
 }
 

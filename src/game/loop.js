@@ -4,7 +4,7 @@ import { InputManager } from '../engine/input.js';
 import { withPronouns } from '../ui/character.js';
 import * as audio from '../engine/audio.js';
 import { RUN_LENGTH_DAYS } from '../engine/state.js';
-import { generateDailyGigs, gigEnergyCost, travelCost, makeReferralGig, APP_GIGS, GIG_TEMPLATES } from './gigs.js';
+import { generateDailyGigs, gigEnergyCost, travelCost, makeReferralGig, APP_GIGS, GIG_TEMPLATES, findTemplate } from './gigs.js';
 import { applyBackgroundStart, backgroundOf, backgroundScamMultiplier, clientStanding, clientMorningOffer, contractTerms } from './depth.js';
 import { getNode, resolveChoice, fillClient } from './choices.js';
 import { clientGreeting, rememberClient } from './clients.js';
@@ -33,6 +33,7 @@ import { roundRectPath } from '../ui/text.js';
 import { BRAND } from '../ui/brand.js';
 import { netFor } from './pay.js';
 import { rentSurcharge, applyMonthStart, surpriseCard, tickMonth } from './month.js';
+import { startCareer, homeOf, arrivalCard, moveCheck, carryOver, noteMonthEnd, furnitureOpen, owns } from './career.js';
 import { noteAppJob, appNight, appWeekEnd } from './app.js';
 import { masteryPay, masteryLevel, noteJobDone, LEVEL_NAMES, LEVEL_PAY, TRADES, monthTitle } from './mastery.js';
 import { ensureOtisListing, noteOtisGig, noteOtisChoice, otisMorningCard, otisStudioGig } from './otis.js';
@@ -82,7 +83,7 @@ export function applyHealthDecay(s) {
 export function sleepRecovery(s) {
   const base = s.hungry ? 25 : 45;
   const mult = s.health >= 70 ? 1.2 : s.health < 40 ? 0.7 : 1;
-  return Math.round(base * mult + 1e-6);
+  return Math.round(base * mult + 1e-6) + (owns(s, 'bed') ? 6 : 0);
 }
 
 /** Client reviews on the results screen. Written in the third person so the player's chosen
@@ -265,8 +266,10 @@ export class Game {
   finishCreator() {
     const newRun = !this.creatorEditing && !this.state.characterCreated;
     this.state.characterCreated = true;
+    if (newRun && this.state.startMode === 'career') startCareer(this.state);
     if (newRun) applyMonthStart(this.state);        // the month type's starting cash (month.js)
     if (newRun) applyBackgroundStart(this.state);   // a background's one-time start (depth.js)
+    if (newRun && this.state.career) this.state.todayGigs = generateDailyGigs(this.state);   // at career pay
     this.state.save();
     if (this.creatorEditing) { this.creatorEditing = false; this.setPhase('MORNING', 'fade'); return; }
     // A new run opens on a "Day 1" title card. It used to roll an odometer up from "Day 0", a day
@@ -275,7 +278,8 @@ export class Game {
     // ...then the month's twist and side goal, as the first morning card (after the tutorial's
     // morning steps when it is running: events wait for those).
     const card = monthCard(this.state);
-    if (card) { this.eventQueue = [card]; this.activeEvent = null; }
+    const career = this.state.career && arrivalCard(this.state, null);
+    if (card || career) { this.eventQueue = [career, card].filter(Boolean); this.activeEvent = null; }
   }
 
   // ---------- phase changes ----------
@@ -409,7 +413,7 @@ export class Game {
         },
       };
     }
-    const template = GIG_TEMPLATES.find((t) => log.lastJob && log.lastJob.includes(t.title)) || GIG_TEMPLATES.find((t) => t.hasQTE);
+    const template = GIG_TEMPLATES.find((t) => log.lastJob && log.lastJob.includes(t.title)) || findTemplate(log.lastJob) || GIG_TEMPLATES.find((t) => t.hasQTE);
     const terms = contractTerms(s, offer.client, template);
     return {
       tier: 2, label: "A REGULAR'S OFFER",
@@ -692,8 +696,9 @@ export class Game {
         payout += bonus;
         s.reputation += 0.1;
       } else {
-        const cut = Math.round(base * 0.3);
-        items.push({ label: 'Fumbled the challenge (-30%)', amount: -cut });
+        const share = gig.exacting ? 0.5 : 0.3;   // uptown clients expect your best work (career.js)
+        const cut = Math.round(base * share);
+        items.push({ label: `Fumbled the challenge (-${share * 100}%)`, amount: -cut });
         payout -= cut;
         s.reputation -= 0.2;
         // 3, was 5 (and 10 before that): nine gigs have a challenge since 2026-10-02 (six since
@@ -707,7 +712,7 @@ export class Game {
 
     // scam roll — risk% chance the client stiffs you, worse with flaky clients
     let scamText = '';
-    const scamChance = gig.risk * (gig.clientReliability <= 2 ? 1.5 : 1) * (gig.isRepeat ? 0.5 : 1) * scamMultiplier(s.twist) * backgroundScamMultiplier(s);
+    const scamChance = gig.risk * (gig.clientReliability <= 2 ? 1.5 : 1) * (gig.isRepeat ? 0.5 : 1) * scamMultiplier(s.twist) * backgroundScamMultiplier(s) * (owns(s, 'cabinet') ? 0.7 : 1);
     if (Math.random() * 100 < scamChance && payout > 0) {   // nothing to withhold from a job run at a loss
       const kept = Math.random() * 0.5;
       const lost = payout - Math.round(payout * kept);
@@ -1204,6 +1209,7 @@ export class Game {
     if (!s.freePlay && s.day >= RUN_LENGTH_DAYS) {
       appNight(s, s.gigHistory.filter((g) => g.day === s.day).length);   // day 30 counts too (reviewer Q7)
       s.runComplete = true;
+      noteMonthEnd(s);
       s.save();
       this.setPhase('SUMMARY', 'paper');
       return;
@@ -1225,7 +1231,8 @@ export class Game {
     if (backgroundOf(s).id === 'nightowl') s.energy = Math.max(10, s.energy - 10);   // slow mornings
     s.calm = !!s.calmTonight;
     s.calmTonight = false;
-    s.stress = Math.max(0, s.stress - 8);
+    s.stress = Math.max(0, s.stress - 8 - (owns(s, 'records') ? 3 : 0));
+    if (owns(s, 'sofa')) s.health = Math.min(100, s.health + 1);
     s.hoursLeft = 12;
     if (s.doublePayDays > 0) s.doublePayDays -= 1;
     s.weather = rollWeather(s.twist);
@@ -1269,6 +1276,12 @@ export class Game {
     this.state.weather = rollWeather(this.state.twist);
     this.state.todayGigs = generateDailyGigs(this.state);
     this.state.save();
+    this.clearRun();
+    this.setPhase('CREATE', 'fade');
+  }
+
+  /** Put away everything that belonged to the month just left. */
+  clearRun() {
     this.message = '';
     this.currentGig = null;
     this.results = null;
@@ -1289,7 +1302,48 @@ export class Game {
     this.resumePrompt = false;
     this.confirmNewGame = false;
     this.mathOpen = false;
-    this.setPhase('CREATE', 'fade');
+  }
+
+  // ---------- career (game/career.js) ----------
+  /** Day 30: move to the next home. Only from the month-end screen, so a second tap does nothing. */
+  moveUp() {
+    if (this.phase === 'SUMMARY' && this.state.runComplete && moveCheck(this.state).ok) this.nextMonth('up');
+  }
+  stayPut() {
+    if (this.phase === 'SUMMARY' && this.state.runComplete && this.state.career) this.nextMonth('stay');
+  }
+  /** After an eviction: one home down, or the same month again from the room. */
+  moveDown() {
+    if (this.phase === 'GAMEOVER' && this.state.career && this.state.rentOverdueDays >= 14) this.nextMonth('evicted');
+  }
+  /** A debt paid on the day-30 screen can be what completes the career. */
+  settleMonthEnd() { noteMonthEnd(this.state); this.state.save(); }
+  nextMonth(how) {
+    const s = this.state;
+    s.prevTitle = monthTitle(s).title;
+    s.reset(carryOver(s, how, this.rentEarlyAmount()));
+    // A side goal the player has already met (owning the laptop) is no goal.
+    for (let i = 0; i < 8; i++) { rollMonth(s); if (!goalOf(s)?.check(s)) break; }
+    s.weather = rollWeather(s.twist);
+    s.todayGigs = generateDailyGigs(s);
+    s.save();
+    this.clearRun();
+    this.setPhase('MORNING', 'sunrise', { firstDay: true, toDay: 1, twist: homeOf(s).name });
+    this.eventQueue = [arrivalCard(s, how), monthCard(s)].filter(Boolean);
+    if (how !== 'stay') audio.playWarm();
+  }
+
+  buyFurniture(id) {
+    const s = this.state;
+    const f = furnitureOpen(s).find((x) => x.id === id);
+    if (!f || s.cash < f.cost) return;
+    const cashBefore = s.cash;
+    s.cash -= f.cost;
+    s.career.furniture = [...s.career.furniture, id];
+    audio.playCashOut();
+    const worry = applySpendWorry(s, this.billsDueTotal(), cashBefore);
+    if (worry) this.message = worryLine(worry);
+    s.save();
   }
 
   // ---------- frame ----------

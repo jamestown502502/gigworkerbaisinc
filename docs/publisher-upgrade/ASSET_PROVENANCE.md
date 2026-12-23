@@ -12,6 +12,7 @@ several target publishers exclude generative AI. Funding plan: every row marked
 | Margin backdrop | `public/brand/backdrop.webp` | 1 | Banner downscaled to 64x32, blurred and darkened at build time | AI-generated (derived, unreadable at that size) | Regenerate from human key art |
 | App icons, favicon | `public/icons/*`, `public/brand/favicon-48.png` | 5 | Supplied BAIS app icon (2026-10-10), cropped inside its rounded corners | AI-generated (supplied) | Replace when funded |
 | Scene paintings, character, props, icons | `public/media/**` | 14 + 13 props | Image generation pipeline (FLUX tier per `src/assets/manifest.js`, later Gemini) | AI-generated | Replace when funded (blueprint SHC-04 slice first) |
+| Career homes and furniture (2026-12-23) | `public/media/home-*.png`, `public/media/props/{bed,desk,records,washer,cabinet,sofa}.png` | 2 + 6 props | Gemini image model, reference-matched to `apartment.png`; furniture keyed off a flat background, alpha checked | AI-generated | Replace when funded (blueprint SHC-04) |
 | Background music | `public/audio/*.mp3` | 4 | Generated lo-fi tracks (see HANDOFF.md) | AI-generated | Replace with commissioned music when funded |
 | Sound effects | `src/engine/audio.js` | code | Web Audio synthesis in code | Not AI-generated media | Keep |
 | UI, HUD, minigames, effects | `src/ui/*`, `src/game/*` | code | Code-drawn on the canvas | Not AI-generated media | Keep |
